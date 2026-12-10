@@ -1,3 +1,4 @@
+using FoodLoop.Api.Configuration;
 using FoodLoop.Modules.Claims;
 using FoodLoop.Modules.Discovery;
 using FoodLoop.Modules.Identity;
@@ -12,6 +13,7 @@ using FoodLoop.SharedKernel;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.Services.AddFoodLoopConfiguration(builder.Configuration);
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
