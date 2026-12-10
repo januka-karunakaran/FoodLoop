@@ -1,4 +1,6 @@
 using FoodLoop.Api.Configuration;
+using FoodLoop.Api.Options;
+using FoodLoop.Infrastructure;
 using FoodLoop.Modules.Claims;
 using FoodLoop.Modules.Discovery;
 using FoodLoop.Modules.Identity;
@@ -14,6 +16,15 @@ using FoodLoop.SharedKernel;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddFoodLoopConfiguration(builder.Configuration);
+
+var databaseOptions = builder.Configuration
+    .GetSection(DatabaseOptions.SectionName)
+    .Get<DatabaseOptions>() ?? new DatabaseOptions();
+builder.Services.AddFoodLoopPersistence(
+    databaseOptions.ConnectionString,
+    databaseOptions.MaxPoolSize,
+    databaseOptions.CommandTimeoutSeconds);
+
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
