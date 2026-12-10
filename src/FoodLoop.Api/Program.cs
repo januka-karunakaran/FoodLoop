@@ -2,6 +2,7 @@ using Asp.Versioning;
 using FluentValidation;
 using FoodLoop.Api.Configuration;
 using FoodLoop.Api.Conventions;
+using FoodLoop.Api.Health;
 using FoodLoop.Api.Options;
 using FoodLoop.Infrastructure;
 using FoodLoop.Modules.Claims;
@@ -47,6 +48,9 @@ builder.Services.AddApiVersioning(options =>
         new UrlSegmentApiVersionReader(),
         new HeaderApiVersionReader("X-Api-Version"));
 });
+
+builder.Services.AddHealthChecks()
+    .AddCheck<PostgresReadinessHealthCheck>("postgres", tags: ["ready"]);
 
 builder.Services.AddOpenApi();
 
@@ -95,6 +99,8 @@ v1.MapPost("/system/validate-contract", (ContractProbeRequest request) => Result
     accepted = true,
     name = request.Name
 })).AddEndpointFilter<ValidationFilter<ContractProbeRequest>>();
+
+app.MapFoodLoopHealthEndpoints();
 
 app.MapGet("/", () => Results.Ok(Result.Success(new
 {
