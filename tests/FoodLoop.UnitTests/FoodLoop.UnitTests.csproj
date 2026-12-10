@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\FoodLoop.Api\FoodLoop.Api.csproj" />
     <ProjectReference Include="..\..\src\FoodLoop.SharedKernel\FoodLoop.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\src\FoodLoop.Infrastructure\FoodLoop.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>
