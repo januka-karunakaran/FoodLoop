@@ -22,6 +22,7 @@
     <ProjectReference Include="..\Modules\FoodLoop.Modules.Notifications\FoodLoop.Modules.Notifications.csproj" />
     <ProjectReference Include="..\Modules\FoodLoop.Modules.Reporting\FoodLoop.Modules.Reporting.csproj" />
     <ProjectReference Include="..\FoodLoop.SharedKernel\FoodLoop.SharedKernel.csproj" />
+    <ProjectReference Include="..\FoodLoop.Infrastructure\FoodLoop.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/FoodLoop.Api/FoodLoop.Api.csproj" />
+    <Project Path="src/FoodLoop.Infrastructure/FoodLoop.Infrastructure.csproj" />
     <Project Path="src/FoodLoop.SharedKernel/FoodLoop.SharedKernel.csproj" />
   </Folder>
   <Folder Name="/src/Modules/">
