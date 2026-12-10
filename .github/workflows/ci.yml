@@ -32,11 +32,14 @@ jobs:
 
       - name: Verify no local Agent Pack or secret files are tracked
         run: |
-          if git ls-files | grep -E '(^|/)FoodLoop_Agent_Pack(/|$)|00_MASTER_AGENT\.md|STATE\.json|RUN_LOG\.md|FoodLoop_SRS_v1\.0\.docx|^\.env($|\.)'; then
+          if git ls-files | grep -vE '^\.env\.example$' | grep -E '(^|/)FoodLoop_Agent_Pack(/|$)|00_MASTER_AGENT\.md|STATE\.json|RUN_LOG\.md|FoodLoop_SRS_v1\.0\.docx|^\.env($|\.)'; then
             echo "ERROR: Prohibited local/secret file is tracked in Git."
             exit 1
           fi
           echo "OK: No prohibited local or secret files are tracked."
+
+      - name: Validate Docker Compose configuration
+        run: docker compose --env-file .env.example config --quiet
 
   dotnet-build-test:
     name: .NET Build & Test
