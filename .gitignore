@@ -1,0 +1,147 @@
+# =========================
+# .NET / C# Build Artifacts
+# =========================
+[Dd]ebug/
+[Dd]ebugPublic/
+[Rr]elease/
+[Rr]eleases/
+x64/
+x86/
+[Ww][Ii][Nn]32/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+bld/
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+*.nupkg
+*.snupkg
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.Cache
+*.ilk
+*.meta
+*.obj
+*.iobj
+*.pch
+*.pdb
+*.ipdb
+*.pgc
+*.pgd
+*.rsp
+*.sbr
+*.tlb
+*.tli
+*.tlh
+*.tmp
+*.tmp_proj
+*_wpftmp.csproj
+*.vsidx
+*.pidb
+*.scc
+PublishProfiles/
+.vs/
+*.DotSettings.user
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+# =========================
+# Node.js & Frontend Artifacts
+# =========================
+node_modules/
+dist/
+build/
+out/
+.next/
+.nuxt/
+.output/
+.cache/
+.parcel-cache/
+.turbo/
+.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+
+# =========================
+# IDE & Temporary Files
+# =========================
+.vscode/
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+*.bak
+*.orig
+
+# =========================
+# Environment Files & Secrets
+# =========================
+.env
+.env.*
+!.env.example
+*.pfx
+*.key
+*.pem
+*.crt
+secrets.json
+appsettings.*.local.json
+appsettings.Local.json
+
+# =========================
+# Local Database Data
+# =========================
+pgdata/
+postgres-data/
+data/db/
+*.sqlite
+*.sqlite3
+*.db
+*.db-shm
+*.db-wal
+
+# =========================
+# Logs & Test Artifacts
+# =========================
+logs/
+*.log
+TestResults/
+coverage/
+*.trx
+*.coverage
+*.coveragexml
+playwright-report/
+test-results/
+
+# =========================
+# Local Agent Pack & AI Prompts (NEVER COMMIT)
+# =========================
+FoodLoop_Agent_Pack/
+**/FoodLoop_Agent_Pack/
+*_Agent_Pack/
+00_MASTER_AGENT.md
+01_SRS_REFERENCE.md
+02_ROADMAP.md
+03_REQUIREMENTS_TRACE.md
+04_DAILY_RUN_PROMPT.txt
+05_RECOVERY_PROMPT.txt
+06_FINAL_AUDIT_PROMPT.txt
+07_STATE_SCHEMA.md
+START_HERE.md
+STATE.json
+RUN_LOG.md
+*PROMPT*.txt
+*PROMPT*.md
+prompts/
+.prompts/
+*.docx
