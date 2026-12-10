@@ -1,0 +1,75 @@
+name: FoodLoop CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+      - 'feat/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repo-hygiene:
+    name: Repository Hygiene & Protection
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify required baseline files exist
+        run: |
+          test -f README.md
+          test -f .gitignore
+          test -f .editorconfig
+
+      - name: Verify no local Agent Pack or secret files are tracked
+        run: |
+          if git ls-files | grep -E '(^|/)FoodLoop_Agent_Pack(/|$)|00_MASTER_AGENT\.md|STATE\.json|RUN_LOG\.md|FoodLoop_SRS_v1\.0\.docx|^\.env($|\.)'; then
+            echo "ERROR: Prohibited local/secret file is tracked in Git."
+            exit 1
+          fi
+          echo "OK: No prohibited local or secret files are tracked."
+
+  dotnet-build-test:
+    name: .NET Build & Test
+    runs-on: ubuntu-latest
+    needs: repo-hygiene
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check for .NET solution
+        id: check_sln
+        run: |
+          if ls *.sln >/dev/null 2>&1 || ls *.slnx >/dev/null 2>&1; then
+            echo "has_sln=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_sln=false" >> "$GITHUB_OUTPUT"
+            echo "No .NET solution present yet (pre-F01-002 baseline)."
+          fi
+
+      - name: Setup .NET 10 SDK
+        if: steps.check_sln.outputs.has_sln == 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore dependencies
+        if: steps.check_sln.outputs.has_sln == 'true'
+        run: dotnet restore
+
+      - name: Build solution
+        if: steps.check_sln.outputs.has_sln == 'true'
+        run: dotnet build -c Release --no-restore
+
+      - name: Run tests
+        if: steps.check_sln.outputs.has_sln == 'true'
+        run: dotnet test -c Release --no-build --verbosity normal
