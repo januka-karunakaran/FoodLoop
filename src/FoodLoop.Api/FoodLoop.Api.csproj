@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Modules\FoodLoop.Modules.Identity\FoodLoop.Modules.Identity.csproj" />
+    <ProjectReference Include="..\Modules\FoodLoop.Modules.Organizations\FoodLoop.Modules.Organizations.csproj" />
+    <ProjectReference Include="..\Modules\FoodLoop.Modules.Offers\FoodLoop.Modules.Offers.csproj" />
+    <ProjectReference Include="..\Modules\FoodLoop.Modules.Safety\FoodLoop.Modules.Safety.csproj" />
+    <ProjectReference Include="..\Modules\FoodLoop.Modules.Discovery\FoodLoop.Modules.Discovery.csproj" />
+    <ProjectReference Include="..\Modules\FoodLoop.Modules.Claims\FoodLoop.Modules.Claims.csproj" />
+    <ProjectReference Include="..\Modules\FoodLoop.Modules.Pickup\FoodLoop.Modules.Pickup.csproj" />
+    <ProjectReference Include="..\Modules\FoodLoop.Modules.Moderation\FoodLoop.Modules.Moderation.csproj" />
+    <ProjectReference Include="..\Modules\FoodLoop.Modules.Notifications\FoodLoop.Modules.Notifications.csproj" />
+    <ProjectReference Include="..\Modules\FoodLoop.Modules.Reporting\FoodLoop.Modules.Reporting.csproj" />
+    <ProjectReference Include="..\FoodLoop.SharedKernel\FoodLoop.SharedKernel.csproj" />
+  </ItemGroup>
+
+</Project>

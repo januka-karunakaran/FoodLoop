@@ -1,0 +1,21 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FoodLoop.Api/FoodLoop.Api.csproj" />
+    <Project Path="src/FoodLoop.SharedKernel/FoodLoop.SharedKernel.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/">
+    <Project Path="src/Modules/FoodLoop.Modules.Claims/FoodLoop.Modules.Claims.csproj" />
+    <Project Path="src/Modules/FoodLoop.Modules.Discovery/FoodLoop.Modules.Discovery.csproj" />
+    <Project Path="src/Modules/FoodLoop.Modules.Identity/FoodLoop.Modules.Identity.csproj" />
+    <Project Path="src/Modules/FoodLoop.Modules.Moderation/FoodLoop.Modules.Moderation.csproj" />
+    <Project Path="src/Modules/FoodLoop.Modules.Notifications/FoodLoop.Modules.Notifications.csproj" />
+    <Project Path="src/Modules/FoodLoop.Modules.Offers/FoodLoop.Modules.Offers.csproj" />
+    <Project Path="src/Modules/FoodLoop.Modules.Organizations/FoodLoop.Modules.Organizations.csproj" />
+    <Project Path="src/Modules/FoodLoop.Modules.Pickup/FoodLoop.Modules.Pickup.csproj" />
+    <Project Path="src/Modules/FoodLoop.Modules.Reporting/FoodLoop.Modules.Reporting.csproj" />
+    <Project Path="src/Modules/FoodLoop.Modules.Safety/FoodLoop.Modules.Safety.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FoodLoop.UnitTests/FoodLoop.UnitTests.csproj" />
+  </Folder>
+</Solution>
