@@ -16,6 +16,8 @@ public sealed class OrganizationsDbContext(DbContextOptions<OrganizationsDbConte
 
     public DbSet<VerificationEvidence> VerificationEvidences => Set<VerificationEvidence>();
 
+    public DbSet<OrganizationInvitation> Invitations => Set<OrganizationInvitation>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -124,6 +126,39 @@ public sealed class OrganizationsDbContext(DbContextOptions<OrganizationsDbConte
 
             entity.HasIndex(e => e.OrganizationId)
                 .HasDatabaseName("ix_verification_evidences_organization_id");
+        });
+
+        modelBuilder.Entity<OrganizationInvitation>(entity =>
+        {
+            entity.ToTable("organization_invitations", Schema);
+            entity.HasKey(e => e.Id);
+
+            entity.Property(e => e.OrganizationId).IsRequired();
+            entity.Property(e => e.InvitedEmail).HasMaxLength(320).IsRequired();
+            entity.Property(e => e.NormalizedInvitedEmail).HasMaxLength(320).IsRequired();
+            entity.Property(e => e.Role)
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .IsRequired();
+            entity.Property(e => e.TokenHash).HasMaxLength(64).IsRequired();
+            entity.Property(e => e.InvitedByAccountId).IsRequired();
+            entity.Property(e => e.CreatedAtUtc).IsRequired();
+            entity.Property(e => e.ExpiresAtUtc).IsRequired();
+            entity.Property(e => e.AcceptedAtUtc);
+            entity.Property(e => e.AcceptedByAccountId);
+            entity.Property(e => e.RevokedAtUtc);
+
+            entity.HasOne<Organization>()
+                .WithMany()
+                .HasForeignKey(e => e.OrganizationId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(e => e.TokenHash)
+                .IsUnique()
+                .HasDatabaseName("ix_organization_invitations_token_hash");
+
+            entity.HasIndex(e => new { e.OrganizationId, e.NormalizedInvitedEmail })
+                .HasDatabaseName("ix_organization_invitations_org_email");
         });
     }
 }
