@@ -10,27 +10,21 @@ namespace FoodLoop.Modules.Identity.Application;
 
 public sealed record LoginRequest(string Email, string Password);
 
-public sealed record LoginResult(
-    Guid AccountId,
-    string Email,
-    string FullName,
-    PlatformRole Role,
-    AccountStatus Status);
-
 public interface ILoginService
 {
-    Task<Result<LoginResult>> LoginAsync(LoginRequest request, CancellationToken cancellationToken);
+    Task<Result<AuthTokenPairResponse>> LoginAsync(LoginRequest request, CancellationToken cancellationToken);
 }
 
 /// <summary>
-/// Authenticates user credentials, enforces lockout, and checks account status policy.
+/// Authenticates user credentials, enforces lockout and account status policy, and issues token sessions.
 /// </summary>
 public sealed class LoginService(
     IdentityDbContext dbContext,
     IAccountPasswordService passwordService,
+    ITokenSessionService tokenSessionService,
     IOptions<IdentitySecurityOptions> securityOptions) : ILoginService
 {
-    public async Task<Result<LoginResult>> LoginAsync(
+    public async Task<Result<AuthTokenPairResponse>> LoginAsync(
         LoginRequest request,
         CancellationToken cancellationToken)
     {
@@ -40,7 +34,7 @@ public sealed class LoginService(
 
         if (account is null)
         {
-            return Result.Failure<LoginResult>(new Error(
+            return Result.Failure<AuthTokenPairResponse>(new Error(
                 "Identity.InvalidCredentials",
                 "Invalid email or password."));
         }
@@ -50,12 +44,12 @@ public sealed class LoginService(
 
         if (passwordResult.IsFailure)
         {
-            return Result.Failure<LoginResult>(passwordResult.Error);
+            return Result.Failure<AuthTokenPairResponse>(passwordResult.Error);
         }
 
         if (account.Status == AccountStatus.Suspended)
         {
-            return Result.Failure<LoginResult>(new Error(
+            return Result.Failure<AuthTokenPairResponse>(new Error(
                 "Identity.AccountSuspended",
                 "This account has been suspended."));
         }
@@ -63,16 +57,12 @@ public sealed class LoginService(
         if (account.Status == AccountStatus.PendingVerification &&
             securityOptions.Value.RequireEmailVerificationForLogin)
         {
-            return Result.Failure<LoginResult>(new Error(
+            return Result.Failure<AuthTokenPairResponse>(new Error(
                 "Identity.EmailNotVerified",
                 "Email address must be verified before signing in."));
         }
 
-        return Result.Success(new LoginResult(
-            account.Id,
-            account.Email,
-            account.FullName,
-            account.Role,
-            account.Status));
+        var tokens = await tokenSessionService.IssueSessionAsync(account, cancellationToken);
+        return Result.Success(tokens);
     }
 }

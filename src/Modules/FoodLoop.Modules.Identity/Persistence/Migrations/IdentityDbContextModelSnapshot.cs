@@ -56,6 +56,56 @@ namespace FoodLoop.Modules.Identity.Persistence.Migrations
                     b.ToTable("email_verification_tokens", "identity");
                 });
 
+            modelBuilder.Entity("FoodLoop.Modules.Identity.Domain.RefreshTokenSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ReplacedByTokenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RevocationReason")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<DateTimeOffset?>("RevokedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTimeOffset?>("UsedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserAccountId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FamilyId")
+                        .HasDatabaseName("ix_refresh_token_sessions_family_id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_refresh_token_sessions_token_hash");
+
+                    b.HasIndex("UserAccountId");
+
+                    b.ToTable("refresh_token_sessions", "identity");
+                });
+
             modelBuilder.Entity("FoodLoop.Modules.Identity.Domain.UserAccount", b =>
                 {
                     b.Property<Guid>("Id")
@@ -117,6 +167,15 @@ namespace FoodLoop.Modules.Identity.Persistence.Migrations
                 });
 
             modelBuilder.Entity("FoodLoop.Modules.Identity.Domain.EmailVerificationToken", b =>
+                {
+                    b.HasOne("FoodLoop.Modules.Identity.Domain.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserAccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FoodLoop.Modules.Identity.Domain.RefreshTokenSession", b =>
                 {
                     b.HasOne("FoodLoop.Modules.Identity.Domain.UserAccount", null)
                         .WithMany()

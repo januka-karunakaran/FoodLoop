@@ -46,6 +46,11 @@ public static class DependencyInjection
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        services.AddOptions<JwtTokenOptions>()
+            .BindConfiguration(JwtTokenOptions.SectionName)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
         services.Configure<PasswordHasherOptions>(options =>
         {
             options.CompatibilityMode = PasswordHasherCompatibilityMode.IdentityV3;
@@ -55,6 +60,8 @@ public static class DependencyInjection
         services.AddScoped<IPasswordHasher<UserAccount>, PasswordHasher<UserAccount>>();
         services.AddScoped<IPasswordPolicyValidator, PasswordPolicyValidator>();
         services.AddScoped<IAccountPasswordService, AccountPasswordService>();
+        services.AddScoped<IJwtTokenService, JwtTokenService>();
+        services.AddScoped<ITokenSessionService, TokenSessionService>();
         services.TryAddScoped<IEmailVerificationSender, LoggingEmailVerificationSender>();
         services.AddScoped<IEmailVerificationService, EmailVerificationService>();
         services.AddScoped<IRegistrationService, RegistrationService>();
