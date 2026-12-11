@@ -345,6 +345,22 @@ public static class OrganizationsEndpoints
                 return Results.Ok(permissions);
             });
 
+        orgs.MapGet("/{organizationId:guid}/audit-events", async (
+                Guid organizationId,
+                ClaimsPrincipal user,
+                IOrganizationService organizationService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var isAdmin = user.IsInRole(nameof(PlatformRole.Administrator));
+                var result = await organizationService.GetAuditEventsAsync(organizationId, accountId, isAdmin, cancellationToken);
+                return result.IsFailure ? MapOrganizationError(result.Error) : Results.Ok(result.Value);
+            });
+
         var adminOrgs = v1.MapGroup("/admin/organizations")
             .RequireAuthorization(AuthorizationPolicies.RequireAdministrator);
 

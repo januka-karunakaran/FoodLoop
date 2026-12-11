@@ -75,6 +75,7 @@ public interface IOrganizationInvitationService
 public sealed class OrganizationInvitationService(
     OrganizationsDbContext dbContext,
     IOrganizationInvitationSender invitationSender,
+    IOrganizationAuditLogger auditLogger,
     TimeProvider timeProvider) : IOrganizationInvitationService
 {
     private static readonly TimeSpan DefaultInvitationLifetime = TimeSpan.FromDays(7);
@@ -132,6 +133,11 @@ public sealed class OrganizationInvitationService(
         }
 
         dbContext.Invitations.Add(invitation);
+        auditLogger.Record(
+            organizationId,
+            OrganizationAuditEventType.InvitationIssued,
+            actorAccountId,
+            $"Issued {invitation.Role} invitation '{invitation.Id}'.");
         await dbContext.SaveChangesAsync(cancellationToken);
 
         await invitationSender.SendInvitationAsync(
@@ -234,6 +240,11 @@ public sealed class OrganizationInvitationService(
         try
         {
             dbContext.Memberships.Add(membership);
+            auditLogger.Record(
+                invitation.OrganizationId,
+                OrganizationAuditEventType.InvitationAccepted,
+                actorAccountId,
+                $"Accepted invitation '{invitation.Id}' with role {membership.Role}.");
             await dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }

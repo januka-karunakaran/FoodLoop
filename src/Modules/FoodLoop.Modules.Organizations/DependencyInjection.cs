@@ -39,6 +39,7 @@ public static class DependencyInjection
         services.TryAddSingleton(TimeProvider.System);
         services.AddOptions<OrganizationsStorageOptions>();
         services.AddSingleton<IPrivateEvidenceStorage, LocalPrivateEvidenceStorage>();
+        services.AddScoped<IOrganizationAuditLogger, OrganizationAuditLogger>();
         services.AddScoped<IOrganizationService, OrganizationService>();
         services.AddScoped<IVerificationEvidenceService, VerificationEvidenceService>();
         services.AddScoped<IOrganizationEligibilityService, OrganizationEligibilityService>();

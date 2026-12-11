@@ -18,6 +18,8 @@ public sealed class OrganizationsDbContext(DbContextOptions<OrganizationsDbConte
 
     public DbSet<OrganizationInvitation> Invitations => Set<OrganizationInvitation>();
 
+    public DbSet<OrganizationAuditEvent> AuditEvents => Set<OrganizationAuditEvent>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -159,6 +161,29 @@ public sealed class OrganizationsDbContext(DbContextOptions<OrganizationsDbConte
 
             entity.HasIndex(e => new { e.OrganizationId, e.NormalizedInvitedEmail })
                 .HasDatabaseName("ix_organization_invitations_org_email");
+        });
+
+        modelBuilder.Entity<OrganizationAuditEvent>(entity =>
+        {
+            entity.ToTable("organization_audit_events", Schema);
+            entity.HasKey(e => e.Id);
+
+            entity.Property(e => e.OrganizationId).IsRequired();
+            entity.Property(e => e.EventType)
+                .HasConversion<string>()
+                .HasMaxLength(64)
+                .IsRequired();
+            entity.Property(e => e.ActorAccountId);
+            entity.Property(e => e.Summary).HasMaxLength(OrganizationAuditEvent.MaxSummaryLength).IsRequired();
+            entity.Property(e => e.OccurredAtUtc).IsRequired();
+
+            entity.HasOne<Organization>()
+                .WithMany()
+                .HasForeignKey(e => e.OrganizationId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(e => new { e.OrganizationId, e.OccurredAtUtc })
+                .HasDatabaseName("ix_organization_audit_events_org_occurred");
         });
     }
 }
