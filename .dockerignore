@@ -1,0 +1,12 @@
+.git/
+.github/
+**/bin/
+**/obj/
+TestResults/
+FoodLoop_Agent_Pack/
+node_modules/
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
