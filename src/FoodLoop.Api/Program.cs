@@ -20,8 +20,10 @@ using FoodLoop.Modules.Safety;
 using FoodLoop.SharedKernel;
 using System.IdentityModel.Tokens.Jwt;
 using FoodLoop.Modules.Identity.Application;
+using FoodLoop.Modules.Identity.Domain;
 using FoodLoop.Modules.Identity.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -90,7 +92,24 @@ builder.Services
         };
     });
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+
+    options.AddPolicy(AuthorizationPolicies.RequireDonor, policy =>
+        policy.RequireRole(nameof(PlatformRole.Donor)));
+
+    options.AddPolicy(AuthorizationPolicies.RequireRecipientOrganization, policy =>
+        policy.RequireRole(nameof(PlatformRole.RecipientOrganization)));
+
+    options.AddPolicy(AuthorizationPolicies.RequireCollector, policy =>
+        policy.RequireRole(nameof(PlatformRole.Collector)));
+
+    options.AddPolicy(AuthorizationPolicies.RequireAdministrator, policy =>
+        policy.RequireRole(nameof(PlatformRole.Administrator)));
+});
 
 builder.Services.AddProblemDetails(options =>
 {
@@ -159,13 +178,13 @@ v1.MapGet("/system/info", () => Results.Ok(Result.Success(new
     service = "FoodLoop.Api",
     apiVersion = "1.0",
     modules = registeredModules
-}).Value));
+}).Value)).AllowAnonymous();
 
 v1.MapPost("/system/validate-contract", (ContractProbeRequest request) => Results.Ok(new
 {
     accepted = true,
     name = request.Name
-})).AddEndpointFilter<ValidationFilter<ContractProbeRequest>>();
+})).AddEndpointFilter<ValidationFilter<ContractProbeRequest>>().AllowAnonymous();
 
 app.MapFoodLoopHealthEndpoints();
 
@@ -174,7 +193,7 @@ app.MapGet("/", () => Results.Ok(Result.Success(new
     service = "FoodLoop.Api",
     status = "bootstrapping",
     modules = registeredModules
-}).Value));
+}).Value)).AllowAnonymous();
 
 app.Run();
 

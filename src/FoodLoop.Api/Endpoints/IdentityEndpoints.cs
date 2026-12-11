@@ -228,6 +228,20 @@ public static class IdentityEndpoints
             })
             .RequireAuthorization();
 
+        var roles = auth.MapGroup("/roles");
+
+        roles.MapGet("/donor", () => Results.Ok(new { role = nameof(PlatformRole.Donor) }))
+            .RequireAuthorization(AuthorizationPolicies.RequireDonor);
+
+        roles.MapGet("/recipient", () => Results.Ok(new { role = nameof(PlatformRole.RecipientOrganization) }))
+            .RequireAuthorization(AuthorizationPolicies.RequireRecipientOrganization);
+
+        roles.MapGet("/collector", () => Results.Ok(new { role = nameof(PlatformRole.Collector) }))
+            .RequireAuthorization(AuthorizationPolicies.RequireCollector);
+
+        roles.MapGet("/admin", () => Results.Ok(new { role = nameof(PlatformRole.Administrator) }))
+            .RequireAuthorization(AuthorizationPolicies.RequireAdministrator);
+
         return v1;
     }
 
