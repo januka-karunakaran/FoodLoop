@@ -1,4 +1,5 @@
 using FoodLoop.Infrastructure.Persistence;
+using FoodLoop.Modules.Identity.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Testcontainers.PostgreSql;
 
@@ -23,6 +24,24 @@ public sealed class PostgresContainerFixture : IAsyncLifetime
 
         await using var dbContext = CreateDbContext();
         await dbContext.Database.MigrateAsync();
+
+        await using var identityDbContext = CreateIdentityDbContext();
+        await identityDbContext.Database.MigrateAsync();
+    }
+
+    public IdentityDbContext CreateIdentityDbContext()
+    {
+        var options = new DbContextOptionsBuilder<IdentityDbContext>()
+            .UseNpgsql(
+                ConnectionString,
+                npgsql =>
+                {
+                    npgsql.MigrationsAssembly(typeof(IdentityDbContext).Assembly.FullName);
+                    npgsql.MigrationsHistoryTable("__EFMigrationsHistory", IdentityDbContext.Schema);
+                })
+            .Options;
+
+        return new IdentityDbContext(options);
     }
 
     public FoodLoopDbContext CreateDbContext()

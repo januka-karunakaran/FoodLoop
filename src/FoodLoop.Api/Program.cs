@@ -28,6 +28,10 @@ builder.Services.AddFoodLoopPersistence(
     databaseOptions.ConnectionString,
     databaseOptions.MaxPoolSize,
     databaseOptions.CommandTimeoutSeconds);
+builder.Services.AddIdentityModule(
+    databaseOptions.ConnectionString,
+    databaseOptions.MaxPoolSize,
+    databaseOptions.CommandTimeoutSeconds);
 
 builder.Services.AddProblemDetails(options =>
 {

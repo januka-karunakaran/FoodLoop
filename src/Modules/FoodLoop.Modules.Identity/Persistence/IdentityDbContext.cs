@@ -1,0 +1,50 @@
+using FoodLoop.Modules.Identity.Domain;
+using Microsoft.EntityFrameworkCore;
+
+namespace FoodLoop.Modules.Identity.Persistence;
+
+/// <summary>
+/// EF Core DbContext for the Identity module using the dedicated 'identity' PostgreSQL schema.
+/// </summary>
+public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> options) : DbContext(options)
+{
+    public const string Schema = "identity";
+
+    public DbSet<UserAccount> UserAccounts => Set<UserAccount>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<UserAccount>(entity =>
+        {
+            entity.ToTable("user_accounts", Schema);
+            entity.HasKey(e => e.Id);
+
+            entity.Property(e => e.Email).HasMaxLength(320).IsRequired();
+            entity.Property(e => e.NormalizedEmail).HasMaxLength(320).IsRequired();
+            entity.Property(e => e.FullName).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.PasswordHash).HasMaxLength(512).IsRequired();
+
+            entity.Property(e => e.Role)
+                .HasConversion<string>()
+                .HasMaxLength(64)
+                .IsRequired();
+
+            entity.Property(e => e.Status)
+                .HasConversion<string>()
+                .HasMaxLength(64)
+                .IsRequired();
+
+            entity.Property(e => e.AccessFailedCount).IsRequired();
+            entity.Property(e => e.LockoutEndUtc);
+            entity.Property(e => e.EmailVerifiedAtUtc);
+            entity.Property(e => e.CreatedAtUtc).IsRequired();
+            entity.Property(e => e.UpdatedAtUtc).IsRequired();
+
+            entity.HasIndex(e => e.NormalizedEmail)
+                .IsUnique()
+                .HasDatabaseName("ix_user_accounts_normalized_email");
+        });
+    }
+}
