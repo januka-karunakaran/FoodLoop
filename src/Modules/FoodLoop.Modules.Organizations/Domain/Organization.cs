@@ -113,6 +113,101 @@ public sealed class Organization
         UpdatedAtUtc = utcNow;
     }
 
+    public void SubmitForVerification(bool hasEvidence, DateTimeOffset utcNow)
+    {
+        if (!CanTransitionTo(OrganizationVerificationStatus.PendingReview))
+        {
+            throw new InvalidOperationException(
+                $"Cannot submit organization for verification from '{VerificationStatus}' status.");
+        }
+
+        if (!HasCompleteProfileMetadata)
+        {
+            throw new InvalidOperationException(
+                "Organization address, contact, and service area metadata must be completed before verification submission.");
+        }
+
+        if (!hasEvidence)
+        {
+            throw new InvalidOperationException(
+                "At least one verification evidence document must be uploaded before verification submission.");
+        }
+
+        VerificationStatus = OrganizationVerificationStatus.PendingReview;
+        VerificationNotes = null;
+        SubmittedAtUtc = utcNow;
+        UpdatedAtUtc = utcNow;
+    }
+
+    public void Approve(string? notes, DateTimeOffset utcNow)
+    {
+        if (VerificationStatus != OrganizationVerificationStatus.PendingReview)
+        {
+            throw new InvalidOperationException(
+                $"Cannot approve organization from '{VerificationStatus}' status.");
+        }
+
+        VerificationStatus = OrganizationVerificationStatus.Verified;
+        VerificationNotes = string.IsNullOrWhiteSpace(notes) ? null : ValidateRequiredField(notes, 2000, nameof(notes));
+        VerifiedAtUtc = utcNow;
+        UpdatedAtUtc = utcNow;
+    }
+
+    public void RequestMoreInfo(string notes, DateTimeOffset utcNow)
+    {
+        if (!CanTransitionTo(OrganizationVerificationStatus.NeedsMoreInfo))
+        {
+            throw new InvalidOperationException(
+                $"Cannot request more info from '{VerificationStatus}' status.");
+        }
+
+        VerificationNotes = ValidateRequiredField(notes, 2000, nameof(notes));
+        VerificationStatus = OrganizationVerificationStatus.NeedsMoreInfo;
+        UpdatedAtUtc = utcNow;
+    }
+
+    public void Reject(string notes, DateTimeOffset utcNow)
+    {
+        if (!CanTransitionTo(OrganizationVerificationStatus.Rejected))
+        {
+            throw new InvalidOperationException(
+                $"Cannot reject organization from '{VerificationStatus}' status.");
+        }
+
+        VerificationNotes = ValidateRequiredField(notes, 2000, nameof(notes));
+        VerificationStatus = OrganizationVerificationStatus.Rejected;
+        UpdatedAtUtc = utcNow;
+    }
+
+    public void Suspend(string reason, DateTimeOffset utcNow)
+    {
+        if (!CanTransitionTo(OrganizationVerificationStatus.Suspended))
+        {
+            throw new InvalidOperationException(
+                $"Cannot suspend organization from '{VerificationStatus}' status.");
+        }
+
+        SuspensionReason = ValidateRequiredField(reason, 1000, nameof(reason));
+        VerificationStatus = OrganizationVerificationStatus.Suspended;
+        SuspendedAtUtc = utcNow;
+        UpdatedAtUtc = utcNow;
+    }
+
+    public void Reinstate(string? notes, DateTimeOffset utcNow)
+    {
+        if (VerificationStatus != OrganizationVerificationStatus.Suspended)
+        {
+            throw new InvalidOperationException(
+                $"Cannot reinstate organization from '{VerificationStatus}' status.");
+        }
+
+        SuspensionReason = null;
+        SuspendedAtUtc = null;
+        VerificationNotes = string.IsNullOrWhiteSpace(notes) ? null : ValidateRequiredField(notes, 2000, nameof(notes));
+        VerificationStatus = OrganizationVerificationStatus.Verified;
+        UpdatedAtUtc = utcNow;
+    }
+
     private static string ValidateRequiredField(string value, int maxLength, string paramName)
     {
         if (string.IsNullOrWhiteSpace(value))

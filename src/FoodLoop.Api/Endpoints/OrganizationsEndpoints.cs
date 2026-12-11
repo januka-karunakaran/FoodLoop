@@ -188,6 +188,26 @@ public static class OrganizationsEndpoints
                     fileDownloadName: result.Value.FileName);
             });
 
+        orgs.MapPost("/{organizationId:guid}/verification/submit", async (
+                Guid organizationId,
+                ClaimsPrincipal user,
+                IOrganizationService organizationService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await organizationService.SubmitForVerificationAsync(organizationId, accountId, cancellationToken);
+                if (result.IsFailure)
+                {
+                    return MapOrganizationError(result.Error);
+                }
+
+                return Results.Ok(result.Value);
+            });
+
         return v1;
     }
 
@@ -197,7 +217,7 @@ public static class OrganizationsEndpoints
         {
             "organizations.not_found" or "organizations.evidence_not_found" => StatusCodes.Status404NotFound,
             "organizations.forbidden" => StatusCodes.Status403Forbidden,
-            "organizations.duplicate_name" or "organizations.conflict" => StatusCodes.Status409Conflict,
+            "organizations.duplicate_name" or "organizations.conflict" or "organizations.invalid_transition" => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest
         };
 
