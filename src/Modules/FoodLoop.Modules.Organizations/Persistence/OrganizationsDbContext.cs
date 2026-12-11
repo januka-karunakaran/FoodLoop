@@ -39,6 +39,15 @@ public sealed class OrganizationsDbContext(DbContextOptions<OrganizationsDbConte
 
             entity.Property(e => e.VerificationNotes).HasMaxLength(2000);
             entity.Property(e => e.SuspensionReason).HasMaxLength(1000);
+            entity.Property(e => e.AddressLine1).HasMaxLength(200);
+            entity.Property(e => e.City).HasMaxLength(100);
+            entity.Property(e => e.District).HasMaxLength(100);
+            entity.Property(e => e.PostalCode).HasMaxLength(20);
+            entity.Property(e => e.ContactPhone).HasMaxLength(40);
+            entity.Property(e => e.ContactEmail).HasMaxLength(320);
+            entity.Property(e => e.ServiceAreaDescription).HasMaxLength(500);
+            entity.Property(e => e.Latitude);
+            entity.Property(e => e.Longitude);
             entity.Property(e => e.CreatedByAccountId).IsRequired();
             entity.Property(e => e.CreatedAtUtc).IsRequired();
             entity.Property(e => e.UpdatedAtUtc).IsRequired();
@@ -47,6 +56,7 @@ public sealed class OrganizationsDbContext(DbContextOptions<OrganizationsDbConte
             entity.Property(e => e.SuspendedAtUtc);
 
             entity.Ignore(e => e.IsEligibleForMarketplace);
+            entity.Ignore(e => e.HasCompleteProfileMetadata);
 
             entity.HasIndex(e => e.NormalizedName)
                 .IsUnique()
