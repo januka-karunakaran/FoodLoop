@@ -64,6 +64,8 @@ public static class DependencyInjection
         services.AddScoped<ITokenSessionService, TokenSessionService>();
         services.TryAddScoped<IEmailVerificationSender, LoggingEmailVerificationSender>();
         services.AddScoped<IEmailVerificationService, EmailVerificationService>();
+        services.TryAddScoped<IPasswordResetSender, LoggingPasswordResetSender>();
+        services.AddScoped<IPasswordResetService, PasswordResetService>();
         services.AddScoped<IRegistrationService, RegistrationService>();
         services.AddScoped<ILoginService, LoginService>();
 
