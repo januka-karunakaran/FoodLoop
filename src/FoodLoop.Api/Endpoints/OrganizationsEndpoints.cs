@@ -3,6 +3,7 @@ using System.Security.Claims;
 using FluentValidation;
 using FoodLoop.Api.Conventions;
 using FoodLoop.Modules.Identity.Domain;
+using FoodLoop.Modules.Identity.Security;
 using FoodLoop.Modules.Organizations.Application;
 using FoodLoop.Modules.Organizations.Domain;
 
@@ -208,6 +209,50 @@ public static class OrganizationsEndpoints
                 return Results.Ok(result.Value);
             });
 
+        var adminOrgs = v1.MapGroup("/admin/organizations")
+            .RequireAuthorization(AuthorizationPolicies.RequireAdministrator);
+
+        adminOrgs.MapGet("/verification-queue", async (
+                OrganizationVerificationStatus? status,
+                IOrganizationService organizationService,
+                CancellationToken cancellationToken) =>
+            {
+                var queue = await organizationService.GetVerificationQueueAsync(status, cancellationToken);
+                return Results.Ok(queue);
+            });
+
+        adminOrgs.MapPost("/{organizationId:guid}/approve", async (
+                Guid organizationId,
+                VerificationDecisionRequest? request,
+                IOrganizationService organizationService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await organizationService.ApproveVerificationAsync(organizationId, request?.Notes, cancellationToken);
+                return result.IsFailure ? MapOrganizationError(result.Error) : Results.Ok(result.Value);
+            });
+
+        adminOrgs.MapPost("/{organizationId:guid}/request-more-info", async (
+                Guid organizationId,
+                VerificationDecisionRequest request,
+                IOrganizationService organizationService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await organizationService.RequestMoreInfoAsync(organizationId, request.Notes ?? string.Empty, cancellationToken);
+                return result.IsFailure ? MapOrganizationError(result.Error) : Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<VerificationDecisionRequest>>();
+
+        adminOrgs.MapPost("/{organizationId:guid}/reject", async (
+                Guid organizationId,
+                VerificationDecisionRequest request,
+                IOrganizationService organizationService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await organizationService.RejectVerificationAsync(organizationId, request.Notes ?? string.Empty, cancellationToken);
+                return result.IsFailure ? MapOrganizationError(result.Error) : Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<VerificationDecisionRequest>>();
+
         return v1;
     }
 
@@ -280,5 +325,18 @@ public sealed class UpdateOrganizationProfileRequestValidator : AbstractValidato
         RuleFor(x => x)
             .Must(x => x.Latitude.HasValue == x.Longitude.HasValue)
             .WithMessage("Latitude and longitude must either both be provided or both be omitted.");
+    }
+}
+
+/// <summary>
+/// FluentValidation rules for admin verification decisions requiring explanatory notes.
+/// </summary>
+public sealed class VerificationDecisionRequestValidator : AbstractValidator<VerificationDecisionRequest>
+{
+    public VerificationDecisionRequestValidator()
+    {
+        RuleFor(x => x.Notes)
+            .NotEmpty()
+            .MaximumLength(2000);
     }
 }

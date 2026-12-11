@@ -46,7 +46,20 @@ public sealed record OrganizationProfileResponse(
     double? Latitude,
     double? Longitude,
     bool HasCompleteProfileMetadata,
+    string? VerificationNotes,
     DateTimeOffset UpdatedAtUtc);
+
+public sealed record AdminVerificationQueueItem(
+    Guid Id,
+    string Name,
+    OrganizationType Type,
+    OrganizationVerificationStatus VerificationStatus,
+    string? City,
+    string? District,
+    DateTimeOffset? SubmittedAtUtc,
+    int EvidenceCount);
+
+public sealed record VerificationDecisionRequest(string? Notes = null);
 
 public interface IOrganizationService
 {
@@ -74,6 +87,25 @@ public interface IOrganizationService
     Task<Result<OrganizationProfileResponse>> SubmitForVerificationAsync(
         Guid organizationId,
         Guid actorAccountId,
+        CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<AdminVerificationQueueItem>> GetVerificationQueueAsync(
+        OrganizationVerificationStatus? statusFilter,
+        CancellationToken cancellationToken);
+
+    Task<Result<OrganizationProfileResponse>> ApproveVerificationAsync(
+        Guid organizationId,
+        string? notes,
+        CancellationToken cancellationToken);
+
+    Task<Result<OrganizationProfileResponse>> RequestMoreInfoAsync(
+        Guid organizationId,
+        string notes,
+        CancellationToken cancellationToken);
+
+    Task<Result<OrganizationProfileResponse>> RejectVerificationAsync(
+        Guid organizationId,
+        string notes,
         CancellationToken cancellationToken);
 }
 
@@ -336,6 +368,88 @@ public sealed class OrganizationService(
         return Result.Success(MapProfile(organization));
     }
 
+    public async Task<IReadOnlyList<AdminVerificationQueueItem>> GetVerificationQueueAsync(
+        OrganizationVerificationStatus? statusFilter,
+        CancellationToken cancellationToken)
+    {
+        var effectiveStatus = statusFilter ?? OrganizationVerificationStatus.PendingReview;
+
+        return await dbContext.Organizations
+            .AsNoTracking()
+            .Where(o => o.VerificationStatus == effectiveStatus)
+            .OrderBy(o => o.SubmittedAtUtc ?? o.UpdatedAtUtc)
+            .Select(o => new AdminVerificationQueueItem(
+                o.Id,
+                o.Name,
+                o.Type,
+                o.VerificationStatus,
+                o.City,
+                o.District,
+                o.SubmittedAtUtc,
+                dbContext.VerificationEvidences.Count(e => e.OrganizationId == o.Id)))
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task<Result<OrganizationProfileResponse>> ApproveVerificationAsync(
+        Guid organizationId,
+        string? notes,
+        CancellationToken cancellationToken) =>
+        ApplyVerificationTransitionAsync(
+            organizationId,
+            (org, now) => org.Approve(notes, now),
+            cancellationToken);
+
+    public Task<Result<OrganizationProfileResponse>> RequestMoreInfoAsync(
+        Guid organizationId,
+        string notes,
+        CancellationToken cancellationToken) =>
+        ApplyVerificationTransitionAsync(
+            organizationId,
+            (org, now) => org.RequestMoreInfo(notes, now),
+            cancellationToken);
+
+    public Task<Result<OrganizationProfileResponse>> RejectVerificationAsync(
+        Guid organizationId,
+        string notes,
+        CancellationToken cancellationToken) =>
+        ApplyVerificationTransitionAsync(
+            organizationId,
+            (org, now) => org.Reject(notes, now),
+            cancellationToken);
+
+    private async Task<Result<OrganizationProfileResponse>> ApplyVerificationTransitionAsync(
+        Guid organizationId,
+        Action<Organization, DateTimeOffset> transition,
+        CancellationToken cancellationToken)
+    {
+        var organization = await dbContext.Organizations
+            .SingleOrDefaultAsync(o => o.Id == organizationId, cancellationToken);
+
+        if (organization is null)
+        {
+            return Result.Failure<OrganizationProfileResponse>(
+                new Error("organizations.not_found", "Organization was not found."));
+        }
+
+        try
+        {
+            transition(organization, timeProvider.GetUtcNow());
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Result.Failure<OrganizationProfileResponse>(
+                new Error("organizations.invalid_transition", ex.Message));
+        }
+        catch (ArgumentException ex)
+        {
+            return Result.Failure<OrganizationProfileResponse>(
+                new Error("organizations.invalid_input", ex.Message));
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return Result.Success(MapProfile(organization));
+    }
+
     private static OrganizationProfileResponse MapProfile(Organization org) =>
         new(
             org.Id,
@@ -353,5 +467,6 @@ public sealed class OrganizationService(
             org.Latitude,
             org.Longitude,
             org.HasCompleteProfileMetadata,
+            org.VerificationNotes,
             org.UpdatedAtUtc);
 }
