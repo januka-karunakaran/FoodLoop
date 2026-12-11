@@ -299,6 +299,52 @@ public static class OrganizationsEndpoints
             })
             .AddEndpointFilter<ValidationFilter<AcceptOrganizationInvitationRequest>>();
 
+        orgs.MapGet("/{organizationId:guid}/members", async (
+                Guid organizationId,
+                ClaimsPrincipal user,
+                IOrganizationService organizationService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await organizationService.ListMembersAsync(organizationId, accountId, cancellationToken);
+                return result.IsFailure ? MapOrganizationError(result.Error) : Results.Ok(result.Value);
+            });
+
+        orgs.MapPost("/{organizationId:guid}/members/{membershipId:guid}/revoke", async (
+                Guid organizationId,
+                Guid membershipId,
+                ClaimsPrincipal user,
+                IOrganizationService organizationService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await organizationService.RevokeMembershipAsync(organizationId, membershipId, accountId, cancellationToken);
+                return result.IsFailure ? MapOrganizationError(result.Error) : Results.Ok(result.Value);
+            });
+
+        orgs.MapGet("/{organizationId:guid}/permissions/me", async (
+                Guid organizationId,
+                ClaimsPrincipal user,
+                IOrganizationPermissionResolver permissionResolver,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var permissions = await permissionResolver.ResolveAsync(organizationId, accountId, cancellationToken);
+                return Results.Ok(permissions);
+            });
+
         var adminOrgs = v1.MapGroup("/admin/organizations")
             .RequireAuthorization(AuthorizationPolicies.RequireAdministrator);
 
@@ -371,7 +417,7 @@ public static class OrganizationsEndpoints
     {
         var statusCode = error.Code switch
         {
-            "organizations.not_found" or "organizations.evidence_not_found" => StatusCodes.Status404NotFound,
+            "organizations.not_found" or "organizations.evidence_not_found" or "organizations.membership_not_found" => StatusCodes.Status404NotFound,
             "organizations.forbidden" or "organizations.invitation_wrong_identity" => StatusCodes.Status403Forbidden,
             "organizations.duplicate_name" or "organizations.conflict" or "organizations.invalid_transition" or "organizations.invitation_already_accepted" => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest

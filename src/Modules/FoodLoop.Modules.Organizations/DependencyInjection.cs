@@ -44,6 +44,7 @@ public static class DependencyInjection
         services.AddScoped<IOrganizationEligibilityService, OrganizationEligibilityService>();
         services.TryAddSingleton<IOrganizationInvitationSender, LoggingOrganizationInvitationSender>();
         services.AddScoped<IOrganizationInvitationService, OrganizationInvitationService>();
+        services.AddScoped<IOrganizationPermissionResolver, OrganizationPermissionResolver>();
 
         return services;
     }
