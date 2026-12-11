@@ -12,6 +12,8 @@ public sealed class OrganizationsDbContext(DbContextOptions<OrganizationsDbConte
 
     public DbSet<Organization> Organizations => Set<Organization>();
 
+    public DbSet<OrganizationMembership> Memberships => Set<OrganizationMembership>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -52,6 +54,41 @@ public sealed class OrganizationsDbContext(DbContextOptions<OrganizationsDbConte
 
             entity.HasIndex(e => new { e.Type, e.VerificationStatus })
                 .HasDatabaseName("ix_organizations_type_verification_status");
+        });
+
+        modelBuilder.Entity<OrganizationMembership>(entity =>
+        {
+            entity.ToTable("organization_memberships", Schema);
+            entity.HasKey(e => e.Id);
+
+            entity.Property(e => e.OrganizationId).IsRequired();
+            entity.Property(e => e.AccountId).IsRequired();
+
+            entity.Property(e => e.Role)
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(e => e.Status)
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(e => e.GrantedByAccountId).IsRequired();
+            entity.Property(e => e.CreatedAtUtc).IsRequired();
+            entity.Property(e => e.RevokedAtUtc);
+
+            entity.HasOne<Organization>()
+                .WithMany()
+                .HasForeignKey(e => e.OrganizationId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(e => new { e.OrganizationId, e.AccountId })
+                .IsUnique()
+                .HasDatabaseName("ix_organization_memberships_org_account");
+
+            entity.HasIndex(e => e.AccountId)
+                .HasDatabaseName("ix_organization_memberships_account_id");
         });
     }
 }
