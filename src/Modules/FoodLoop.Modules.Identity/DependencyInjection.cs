@@ -1,6 +1,11 @@
+using FoodLoop.Modules.Identity.Domain;
+using FoodLoop.Modules.Identity.Options;
 using FoodLoop.Modules.Identity.Persistence;
+using FoodLoop.Modules.Identity.Security;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 
 namespace FoodLoop.Modules.Identity;
@@ -32,6 +37,23 @@ public static class DependencyInjection
                     npgsql.MigrationsHistoryTable("__EFMigrationsHistory", IdentityDbContext.Schema);
                 });
         });
+
+        services.TryAddSingleton(TimeProvider.System);
+
+        services.AddOptions<IdentitySecurityOptions>()
+            .BindConfiguration(IdentitySecurityOptions.SectionName)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.Configure<PasswordHasherOptions>(options =>
+        {
+            options.CompatibilityMode = PasswordHasherCompatibilityMode.IdentityV3;
+            options.IterationCount = 120_000;
+        });
+
+        services.AddScoped<IPasswordHasher<UserAccount>, PasswordHasher<UserAccount>>();
+        services.AddScoped<IPasswordPolicyValidator, PasswordPolicyValidator>();
+        services.AddScoped<IAccountPasswordService, AccountPasswordService>();
 
         return services;
     }
