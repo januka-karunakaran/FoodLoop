@@ -63,6 +63,15 @@ public sealed record VerificationDecisionRequest(string? Notes = null);
 
 public sealed record SuspendOrganizationRequest(string Reason);
 
+public sealed record OrganizationMemberResponse(
+    Guid Id,
+    Guid OrganizationId,
+    Guid AccountId,
+    OrganizationRole Role,
+    MembershipStatus Status,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset? RevokedAtUtc);
+
 public interface IOrganizationService
 {
     Task<Result<OrganizationSummaryResponse>> CreateAsync(
@@ -118,6 +127,17 @@ public interface IOrganizationService
     Task<Result<OrganizationProfileResponse>> ReinstateOrganizationAsync(
         Guid organizationId,
         string? notes,
+        CancellationToken cancellationToken);
+
+    Task<Result<IReadOnlyList<OrganizationMemberResponse>>> ListMembersAsync(
+        Guid organizationId,
+        Guid actorAccountId,
+        CancellationToken cancellationToken);
+
+    Task<Result<OrganizationMemberResponse>> RevokeMembershipAsync(
+        Guid organizationId,
+        Guid membershipId,
+        Guid actorAccountId,
         CancellationToken cancellationToken);
 }
 
@@ -446,6 +466,117 @@ public sealed class OrganizationService(
             organizationId,
             (org, now) => org.Reinstate(notes, now),
             cancellationToken);
+
+    public async Task<Result<IReadOnlyList<OrganizationMemberResponse>>> ListMembersAsync(
+        Guid organizationId,
+        Guid actorAccountId,
+        CancellationToken cancellationToken)
+    {
+        var orgExists = await dbContext.Organizations
+            .AsNoTracking()
+            .AnyAsync(o => o.Id == organizationId, cancellationToken);
+
+        if (!orgExists)
+        {
+            return Result.Failure<IReadOnlyList<OrganizationMemberResponse>>(
+                new Error("organizations.not_found", "Organization was not found."));
+        }
+
+        var canViewMembers = await dbContext.Memberships
+            .AsNoTracking()
+            .AnyAsync(
+                m => m.OrganizationId == organizationId &&
+                     m.AccountId == actorAccountId &&
+                     m.Status == MembershipStatus.Active &&
+                     (m.Role == OrganizationRole.Owner || m.Role == OrganizationRole.Staff),
+                cancellationToken);
+
+        if (!canViewMembers)
+        {
+            return Result.Failure<IReadOnlyList<OrganizationMemberResponse>>(
+                new Error("organizations.forbidden", "Only active organization owners or staff may view members."));
+        }
+
+        var members = await dbContext.Memberships
+            .AsNoTracking()
+            .Where(m => m.OrganizationId == organizationId)
+            .OrderBy(m => m.CreatedAtUtc)
+            .Select(m => new OrganizationMemberResponse(
+                m.Id,
+                m.OrganizationId,
+                m.AccountId,
+                m.Role,
+                m.Status,
+                m.CreatedAtUtc,
+                m.RevokedAtUtc))
+            .ToListAsync(cancellationToken);
+
+        return Result.Success<IReadOnlyList<OrganizationMemberResponse>>(members);
+    }
+
+    public async Task<Result<OrganizationMemberResponse>> RevokeMembershipAsync(
+        Guid organizationId,
+        Guid membershipId,
+        Guid actorAccountId,
+        CancellationToken cancellationToken)
+    {
+        var orgExists = await dbContext.Organizations
+            .AsNoTracking()
+            .AnyAsync(o => o.Id == organizationId, cancellationToken);
+
+        if (!orgExists)
+        {
+            return Result.Failure<OrganizationMemberResponse>(
+                new Error("organizations.not_found", "Organization was not found."));
+        }
+
+        var isOwner = await dbContext.Memberships
+            .AsNoTracking()
+            .AnyAsync(
+                m => m.OrganizationId == organizationId &&
+                     m.AccountId == actorAccountId &&
+                     m.Status == MembershipStatus.Active &&
+                     m.Role == OrganizationRole.Owner,
+                cancellationToken);
+
+        if (!isOwner)
+        {
+            return Result.Failure<OrganizationMemberResponse>(
+                new Error("organizations.forbidden", "Only active organization owners may revoke staff or collector memberships."));
+        }
+
+        var membership = await dbContext.Memberships
+            .SingleOrDefaultAsync(
+                m => m.Id == membershipId && m.OrganizationId == organizationId,
+                cancellationToken);
+
+        if (membership is null)
+        {
+            return Result.Failure<OrganizationMemberResponse>(
+                new Error("organizations.membership_not_found", "Membership was not found in this organization."));
+        }
+
+        try
+        {
+            membership.Revoke(actorAccountId, timeProvider.GetUtcNow());
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Result.Failure<OrganizationMemberResponse>(
+                new Error("organizations.invalid_transition", ex.Message));
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return Result.Success(new OrganizationMemberResponse(
+            membership.Id,
+            membership.OrganizationId,
+            membership.AccountId,
+            membership.Role,
+            membership.Status,
+            membership.CreatedAtUtc,
+            membership.RevokedAtUtc));
+    }
 
     private async Task<Result<OrganizationProfileResponse>> ApplyVerificationTransitionAsync(
         Guid organizationId,

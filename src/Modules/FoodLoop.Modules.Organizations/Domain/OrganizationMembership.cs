@@ -69,4 +69,25 @@ public sealed class OrganizationMembership
             CreatedAtUtc = utcNow
         };
     }
+
+    public void Revoke(Guid revokedByAccountId, DateTimeOffset utcNow)
+    {
+        if (revokedByAccountId == Guid.Empty)
+        {
+            throw new ArgumentException("RevokedByAccountId cannot be empty.", nameof(revokedByAccountId));
+        }
+
+        if (Role == OrganizationRole.Owner)
+        {
+            throw new InvalidOperationException("Organization owner membership cannot be revoked.");
+        }
+
+        if (Status == MembershipStatus.Revoked)
+        {
+            throw new InvalidOperationException("Membership is already revoked.");
+        }
+
+        Status = MembershipStatus.Revoked;
+        RevokedAtUtc = utcNow;
+    }
 }
