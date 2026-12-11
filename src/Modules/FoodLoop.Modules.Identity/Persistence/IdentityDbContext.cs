@@ -18,6 +18,8 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
 
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
 
+    public DbSet<AuthAuditEvent> AuthAuditEvents => Set<AuthAuditEvent>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -121,6 +123,25 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
                 .WithMany()
                 .HasForeignKey(e => e.UserAccountId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<AuthAuditEvent>(entity =>
+        {
+            entity.ToTable("auth_audit_events", Schema);
+            entity.HasKey(e => e.Id);
+
+            entity.Property(e => e.EventType).HasMaxLength(64).IsRequired();
+            entity.Property(e => e.UserAccountId);
+            entity.Property(e => e.EmailMasked).HasMaxLength(320);
+            entity.Property(e => e.Outcome).HasMaxLength(32).IsRequired();
+            entity.Property(e => e.DetailCode).HasMaxLength(128);
+            entity.Property(e => e.OccurredAtUtc).IsRequired();
+
+            entity.HasIndex(e => e.OccurredAtUtc)
+                .HasDatabaseName("ix_auth_audit_events_occurred_at_utc");
+
+            entity.HasIndex(e => e.UserAccountId)
+                .HasDatabaseName("ix_auth_audit_events_user_account_id");
         });
     }
 }

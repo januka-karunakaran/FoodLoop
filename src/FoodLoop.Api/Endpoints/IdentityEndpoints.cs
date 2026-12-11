@@ -16,6 +16,7 @@ public static class IdentityEndpoints
     public static RouteGroupBuilder MapIdentityEndpoints(this RouteGroupBuilder v1)
     {
         var auth = v1.MapGroup("/auth");
+        const string authRateLimit = "auth-strict";
 
         auth.MapPost("/register", async (
                 RegisterAccountRequest request,
@@ -38,6 +39,7 @@ public static class IdentityEndpoints
                 return Results.Accepted(value: result.Value);
             })
             .AddEndpointFilter<ValidationFilter<RegisterAccountRequest>>()
+            .RequireRateLimiting(authRateLimit)
             .AllowAnonymous();
 
         auth.MapPost("/verify-email", async (
@@ -61,6 +63,7 @@ public static class IdentityEndpoints
                 return Results.Ok(new { verified = true });
             })
             .AddEndpointFilter<ValidationFilter<VerifyEmailRequest>>()
+            .RequireRateLimiting(authRateLimit)
             .AllowAnonymous();
 
         auth.MapPost("/resend-verification", async (
@@ -75,6 +78,7 @@ public static class IdentityEndpoints
                 });
             })
             .AddEndpointFilter<ValidationFilter<ResendVerificationRequest>>()
+            .RequireRateLimiting(authRateLimit)
             .AllowAnonymous();
 
         auth.MapPost("/login", async (
@@ -105,6 +109,7 @@ public static class IdentityEndpoints
                 return Results.Ok(result.Value);
             })
             .AddEndpointFilter<ValidationFilter<LoginRequest>>()
+            .RequireRateLimiting(authRateLimit)
             .AllowAnonymous();
 
         auth.MapPost("/refresh", async (
@@ -128,6 +133,7 @@ public static class IdentityEndpoints
                 return Results.Ok(result.Value);
             })
             .AddEndpointFilter<ValidationFilter<RefreshTokenRequest>>()
+            .RequireRateLimiting(authRateLimit)
             .AllowAnonymous();
 
         auth.MapPost("/password-reset/initiate", async (
@@ -142,6 +148,7 @@ public static class IdentityEndpoints
                 });
             })
             .AddEndpointFilter<ValidationFilter<InitiatePasswordResetRequest>>()
+            .RequireRateLimiting(authRateLimit)
             .AllowAnonymous();
 
         auth.MapPost("/password-reset/complete", async (
@@ -169,6 +176,7 @@ public static class IdentityEndpoints
                 return Results.Ok(new { reset = true });
             })
             .AddEndpointFilter<ValidationFilter<CompletePasswordResetRequest>>()
+            .RequireRateLimiting(authRateLimit)
             .AllowAnonymous();
 
         auth.MapPost("/logout", async (

@@ -28,6 +28,7 @@ public sealed class RegistrationService(
     IdentityDbContext dbContext,
     IAccountPasswordService passwordService,
     IEmailVerificationSender verificationSender,
+    IAuthAuditLogger auditLogger,
     TimeProvider timeProvider) : IRegistrationService
 {
     private const string GenericAcceptedMessage =
@@ -51,6 +52,11 @@ public sealed class RegistrationService(
 
         if (exists)
         {
+            await auditLogger.RecordAsync(
+                "RegistrationDuplicateSuppressed",
+                "Accepted",
+                email: request.Email,
+                cancellationToken: cancellationToken);
             return Result.Success(new RegisterAccountResponse(GenericAcceptedMessage));
         }
 
@@ -93,6 +99,13 @@ public sealed class RegistrationService(
             rawToken,
             verificationToken.ExpiresAtUtc,
             cancellationToken);
+
+        await auditLogger.RecordAsync(
+            "RegistrationAccepted",
+            "Accepted",
+            userAccountId: account.Id,
+            email: account.Email,
+            cancellationToken: cancellationToken);
 
         return Result.Success(new RegisterAccountResponse(GenericAcceptedMessage));
     }

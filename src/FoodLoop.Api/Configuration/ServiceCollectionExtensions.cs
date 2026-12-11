@@ -47,6 +47,11 @@ public static class ServiceCollectionExtensions
                 "FoodSafety:DisplayTimeZone must be a valid system or IANA time zone identifier.")
             .ValidateOnStart();
 
+        services.AddOptions<AuthRateLimitOptions>()
+            .Bind(configuration.GetSection(AuthRateLimitOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
         return services;
     }
 }
