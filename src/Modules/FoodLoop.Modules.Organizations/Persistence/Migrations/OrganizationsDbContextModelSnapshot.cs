@@ -167,7 +167,62 @@ namespace FoodLoop.Modules.Organizations.Persistence.Migrations
                     b.ToTable("organization_memberships", "organizations");
                 });
 
+            modelBuilder.Entity("FoodLoop.Modules.Organizations.Domain.VerificationEvidence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<long>("FileSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OriginalFileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("Sha256Hex")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("StorageKey")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTimeOffset>("UploadedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UploadedByAccountId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId")
+                        .HasDatabaseName("ix_verification_evidences_organization_id");
+
+                    b.ToTable("verification_evidences", "organizations");
+                });
+
             modelBuilder.Entity("FoodLoop.Modules.Organizations.Domain.OrganizationMembership", b =>
+                {
+                    b.HasOne("FoodLoop.Modules.Organizations.Domain.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FoodLoop.Modules.Organizations.Domain.VerificationEvidence", b =>
                 {
                     b.HasOne("FoodLoop.Modules.Organizations.Domain.Organization", null)
                         .WithMany()

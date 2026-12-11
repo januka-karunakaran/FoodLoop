@@ -14,6 +14,8 @@ public sealed class OrganizationsDbContext(DbContextOptions<OrganizationsDbConte
 
     public DbSet<OrganizationMembership> Memberships => Set<OrganizationMembership>();
 
+    public DbSet<VerificationEvidence> VerificationEvidences => Set<VerificationEvidence>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -99,6 +101,29 @@ public sealed class OrganizationsDbContext(DbContextOptions<OrganizationsDbConte
 
             entity.HasIndex(e => e.AccountId)
                 .HasDatabaseName("ix_organization_memberships_account_id");
+        });
+
+        modelBuilder.Entity<VerificationEvidence>(entity =>
+        {
+            entity.ToTable("verification_evidences", Schema);
+            entity.HasKey(e => e.Id);
+
+            entity.Property(e => e.OrganizationId).IsRequired();
+            entity.Property(e => e.UploadedByAccountId).IsRequired();
+            entity.Property(e => e.OriginalFileName).HasMaxLength(VerificationEvidence.MaxFileNameLength).IsRequired();
+            entity.Property(e => e.ContentType).HasMaxLength(100).IsRequired();
+            entity.Property(e => e.FileSizeBytes).IsRequired();
+            entity.Property(e => e.Sha256Hex).HasMaxLength(64).IsRequired();
+            entity.Property(e => e.StorageKey).HasMaxLength(300).IsRequired();
+            entity.Property(e => e.UploadedAtUtc).IsRequired();
+
+            entity.HasOne<Organization>()
+                .WithMany()
+                .HasForeignKey(e => e.OrganizationId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(e => e.OrganizationId)
+                .HasDatabaseName("ix_verification_evidences_organization_id");
         });
     }
 }

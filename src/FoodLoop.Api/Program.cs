@@ -48,6 +48,8 @@ builder.Services.AddOrganizationsModule(
     databaseOptions.ConnectionString,
     databaseOptions.MaxPoolSize,
     databaseOptions.CommandTimeoutSeconds);
+builder.Services.AddOptions<FoodLoop.Modules.Organizations.Infrastructure.OrganizationsStorageOptions>()
+    .BindConfiguration(FoodLoop.Modules.Organizations.Infrastructure.OrganizationsStorageOptions.SectionName);
 
 var jwtOptions = builder.Configuration
     .GetSection(JwtOptions.SectionName)

@@ -1,4 +1,5 @@
 using FoodLoop.Modules.Organizations.Application;
+using FoodLoop.Modules.Organizations.Infrastructure;
 using FoodLoop.Modules.Organizations.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,7 +37,10 @@ public static class DependencyInjection
         });
 
         services.TryAddSingleton(TimeProvider.System);
+        services.AddOptions<OrganizationsStorageOptions>();
+        services.AddSingleton<IPrivateEvidenceStorage, LocalPrivateEvidenceStorage>();
         services.AddScoped<IOrganizationService, OrganizationService>();
+        services.AddScoped<IVerificationEvidenceService, VerificationEvidenceService>();
 
         return services;
     }
