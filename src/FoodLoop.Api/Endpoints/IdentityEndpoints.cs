@@ -105,6 +105,29 @@ public static class IdentityEndpoints
             .AddEndpointFilter<ValidationFilter<LoginRequest>>()
             .AllowAnonymous();
 
+        auth.MapPost("/refresh", async (
+                RefreshTokenRequest request,
+                ITokenSessionService tokenSessionService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await tokenSessionService.RefreshAsync(request.RefreshToken, cancellationToken);
+                if (result.IsFailure)
+                {
+                    return Results.Problem(
+                        title: result.Error.Message,
+                        statusCode: StatusCodes.Status401Unauthorized,
+                        type: "https://httpstatuses.io/401",
+                        extensions: new Dictionary<string, object?>
+                        {
+                            ["code"] = result.Error.Code
+                        });
+                }
+
+                return Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<RefreshTokenRequest>>()
+            .AllowAnonymous();
+
         return v1;
     }
 }
@@ -175,5 +198,16 @@ public sealed class LoginRequestValidator : AbstractValidator<LoginRequest>
     {
         RuleFor(x => x.Email).NotEmpty().MaximumLength(320).EmailAddress();
         RuleFor(x => x.Password).NotEmpty().MaximumLength(256);
+    }
+}
+
+/// <summary>
+/// Validates <see cref="RefreshTokenRequest"/> payloads.
+/// </summary>
+public sealed class RefreshTokenRequestValidator : AbstractValidator<RefreshTokenRequest>
+{
+    public RefreshTokenRequestValidator()
+    {
+        RuleFor(x => x.RefreshToken).NotEmpty().MaximumLength(512);
     }
 }

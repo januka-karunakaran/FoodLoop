@@ -14,6 +14,8 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
 
     public DbSet<EmailVerificationToken> EmailVerificationTokens => Set<EmailVerificationToken>();
 
+    public DbSet<RefreshTokenSession> RefreshTokenSessions => Set<RefreshTokenSession>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -63,6 +65,34 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             entity.HasIndex(e => e.TokenHash)
                 .IsUnique()
                 .HasDatabaseName("ix_email_verification_tokens_token_hash");
+
+            entity.HasOne<UserAccount>()
+                .WithMany()
+                .HasForeignKey(e => e.UserAccountId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<RefreshTokenSession>(entity =>
+        {
+            entity.ToTable("refresh_token_sessions", Schema);
+            entity.HasKey(e => e.Id);
+
+            entity.Property(e => e.FamilyId).IsRequired();
+            entity.Property(e => e.UserAccountId).IsRequired();
+            entity.Property(e => e.TokenHash).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.ExpiresAtUtc).IsRequired();
+            entity.Property(e => e.CreatedAtUtc).IsRequired();
+            entity.Property(e => e.UsedAtUtc);
+            entity.Property(e => e.RevokedAtUtc);
+            entity.Property(e => e.RevocationReason).HasMaxLength(256);
+            entity.Property(e => e.ReplacedByTokenId);
+
+            entity.HasIndex(e => e.TokenHash)
+                .IsUnique()
+                .HasDatabaseName("ix_refresh_token_sessions_token_hash");
+
+            entity.HasIndex(e => e.FamilyId)
+                .HasDatabaseName("ix_refresh_token_sessions_family_id");
 
             entity.HasOne<UserAccount>()
                 .WithMany()
