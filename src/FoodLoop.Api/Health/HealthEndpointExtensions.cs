@@ -20,7 +20,7 @@ public static class HealthEndpointExtensions
         {
             Predicate = _ => false,
             ResponseWriter = WriteHealthResponseAsync
-        });
+        }).AllowAnonymous();
 
         endpoints.MapHealthChecks("/health/ready", new HealthCheckOptions
         {
@@ -32,7 +32,7 @@ public static class HealthEndpointExtensions
                 [HealthStatus.Unhealthy] = StatusCodes.Status503ServiceUnavailable
             },
             ResponseWriter = WriteHealthResponseAsync
-        });
+        }).AllowAnonymous();
 
         return endpoints;
     }
