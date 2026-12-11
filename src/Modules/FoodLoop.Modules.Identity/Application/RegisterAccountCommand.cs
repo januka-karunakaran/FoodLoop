@@ -27,6 +27,7 @@ public interface IRegistrationService
 public sealed class RegistrationService(
     IdentityDbContext dbContext,
     IAccountPasswordService passwordService,
+    IEmailVerificationSender verificationSender,
     TimeProvider timeProvider) : IRegistrationService
 {
     private const string GenericAcceptedMessage =
@@ -70,6 +71,12 @@ public sealed class RegistrationService(
         account.UpdatePasswordHash(hashResult.Value, nowUtc);
         dbContext.UserAccounts.Add(account);
 
+        var (verificationToken, rawToken) = EmailVerificationToken.Create(
+            account.Id,
+            EmailVerificationService.DefaultTokenLifetime,
+            nowUtc);
+        dbContext.EmailVerificationTokens.Add(verificationToken);
+
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);
@@ -79,6 +86,13 @@ public sealed class RegistrationService(
             // Concurrent registration race for the same normalized email still returns generic 202
             return Result.Success(new RegisterAccountResponse(GenericAcceptedMessage));
         }
+
+        await verificationSender.SendVerificationAsync(
+            account.Id,
+            account.Email,
+            rawToken,
+            verificationToken.ExpiresAtUtc,
+            cancellationToken);
 
         return Result.Success(new RegisterAccountResponse(GenericAcceptedMessage));
     }

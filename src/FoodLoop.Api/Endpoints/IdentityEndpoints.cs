@@ -38,6 +38,43 @@ public static class IdentityEndpoints
             .AddEndpointFilter<ValidationFilter<RegisterAccountRequest>>()
             .AllowAnonymous();
 
+        auth.MapPost("/verify-email", async (
+                VerifyEmailRequest request,
+                IEmailVerificationService verificationService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await verificationService.VerifyEmailAsync(request.Token, cancellationToken);
+                if (result.IsFailure)
+                {
+                    return Results.Problem(
+                        title: result.Error.Message,
+                        statusCode: StatusCodes.Status400BadRequest,
+                        type: "https://httpstatuses.io/400",
+                        extensions: new Dictionary<string, object?>
+                        {
+                            ["code"] = result.Error.Code
+                        });
+                }
+
+                return Results.Ok(new { verified = true });
+            })
+            .AddEndpointFilter<ValidationFilter<VerifyEmailRequest>>()
+            .AllowAnonymous();
+
+        auth.MapPost("/resend-verification", async (
+                ResendVerificationRequest request,
+                IEmailVerificationService verificationService,
+                CancellationToken cancellationToken) =>
+            {
+                await verificationService.ResendVerificationAsync(request.Email, cancellationToken);
+                return Results.Accepted(value: new
+                {
+                    message = "If the account exists and requires verification, a new verification email has been sent."
+                });
+            })
+            .AddEndpointFilter<ValidationFilter<ResendVerificationRequest>>()
+            .AllowAnonymous();
+
         return v1;
     }
 }
@@ -74,5 +111,27 @@ public sealed class RegisterAccountRequestValidator : AbstractValidator<Register
                     context.AddFailure(result.Error.Message);
                 }
             });
+    }
+}
+
+/// <summary>
+/// Validates <see cref="VerifyEmailRequest"/> payloads.
+/// </summary>
+public sealed class VerifyEmailRequestValidator : AbstractValidator<VerifyEmailRequest>
+{
+    public VerifyEmailRequestValidator()
+    {
+        RuleFor(x => x.Token).NotEmpty().MaximumLength(512);
+    }
+}
+
+/// <summary>
+/// Validates <see cref="ResendVerificationRequest"/> payloads.
+/// </summary>
+public sealed class ResendVerificationRequestValidator : AbstractValidator<ResendVerificationRequest>
+{
+    public ResendVerificationRequestValidator()
+    {
+        RuleFor(x => x.Email).NotEmpty().MaximumLength(320).EmailAddress();
     }
 }
