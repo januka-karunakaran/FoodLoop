@@ -70,6 +70,11 @@ public interface IOrganizationService
         Guid actorAccountId,
         bool isAdministrator,
         CancellationToken cancellationToken);
+
+    Task<Result<OrganizationProfileResponse>> SubmitForVerificationAsync(
+        Guid organizationId,
+        Guid actorAccountId,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -271,6 +276,62 @@ public sealed class OrganizationService(
                     new Error("organizations.forbidden", "You are not authorized to view this organization's private profile."));
             }
         }
+
+        return Result.Success(MapProfile(organization));
+    }
+
+    public async Task<Result<OrganizationProfileResponse>> SubmitForVerificationAsync(
+        Guid organizationId,
+        Guid actorAccountId,
+        CancellationToken cancellationToken)
+    {
+        var organization = await dbContext.Organizations
+            .SingleOrDefaultAsync(o => o.Id == organizationId, cancellationToken);
+
+        if (organization is null)
+        {
+            return Result.Failure<OrganizationProfileResponse>(
+                new Error("organizations.not_found", "Organization was not found."));
+        }
+
+        var membership = await dbContext.Memberships
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                m => m.OrganizationId == organizationId &&
+                     m.AccountId == actorAccountId &&
+                     m.Status == MembershipStatus.Active,
+                cancellationToken);
+
+        if (membership is null ||
+            (membership.Role != OrganizationRole.Owner && membership.Role != OrganizationRole.Staff))
+        {
+            return Result.Failure<OrganizationProfileResponse>(
+                new Error("organizations.forbidden", "Only active organization owners or staff may submit an organization for verification."));
+        }
+
+        if (!organization.CanTransitionTo(OrganizationVerificationStatus.PendingReview))
+        {
+            return Result.Failure<OrganizationProfileResponse>(
+                new Error(
+                    "organizations.invalid_transition",
+                    $"Cannot submit organization for verification from '{organization.VerificationStatus}' status."));
+        }
+
+        var hasEvidence = await dbContext.VerificationEvidences
+            .AsNoTracking()
+            .AnyAsync(e => e.OrganizationId == organizationId, cancellationToken);
+
+        try
+        {
+            organization.SubmitForVerification(hasEvidence, timeProvider.GetUtcNow());
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Result.Failure<OrganizationProfileResponse>(
+                new Error("organizations.incomplete_submission", ex.Message));
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
 
         return Result.Success(MapProfile(organization));
     }
