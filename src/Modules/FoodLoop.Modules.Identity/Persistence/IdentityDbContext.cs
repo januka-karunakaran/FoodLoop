@@ -12,6 +12,8 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
 
     public DbSet<UserAccount> UserAccounts => Set<UserAccount>();
 
+    public DbSet<EmailVerificationToken> EmailVerificationTokens => Set<EmailVerificationToken>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -45,6 +47,27 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             entity.HasIndex(e => e.NormalizedEmail)
                 .IsUnique()
                 .HasDatabaseName("ix_user_accounts_normalized_email");
+        });
+
+        modelBuilder.Entity<EmailVerificationToken>(entity =>
+        {
+            entity.ToTable("email_verification_tokens", Schema);
+            entity.HasKey(e => e.Id);
+
+            entity.Property(e => e.UserAccountId).IsRequired();
+            entity.Property(e => e.TokenHash).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.ExpiresAtUtc).IsRequired();
+            entity.Property(e => e.ConsumedAtUtc);
+            entity.Property(e => e.CreatedAtUtc).IsRequired();
+
+            entity.HasIndex(e => e.TokenHash)
+                .IsUnique()
+                .HasDatabaseName("ix_email_verification_tokens_token_hash");
+
+            entity.HasOne<UserAccount>()
+                .WithMany()
+                .HasForeignKey(e => e.UserAccountId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

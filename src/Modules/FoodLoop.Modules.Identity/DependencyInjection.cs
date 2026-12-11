@@ -55,6 +55,8 @@ public static class DependencyInjection
         services.AddScoped<IPasswordHasher<UserAccount>, PasswordHasher<UserAccount>>();
         services.AddScoped<IPasswordPolicyValidator, PasswordPolicyValidator>();
         services.AddScoped<IAccountPasswordService, AccountPasswordService>();
+        services.TryAddScoped<IEmailVerificationSender, LoggingEmailVerificationSender>();
+        services.AddScoped<IEmailVerificationService, EmailVerificationService>();
         services.AddScoped<IRegistrationService, RegistrationService>();
 
         return services;
