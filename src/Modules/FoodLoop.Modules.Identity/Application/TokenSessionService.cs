@@ -50,6 +50,7 @@ public interface ITokenSessionService
 public sealed class TokenSessionService(
     IdentityDbContext dbContext,
     IJwtTokenService jwtTokenService,
+    IAuthAuditLogger auditLogger,
     IOptions<JwtTokenOptions> jwtOptions,
     TimeProvider timeProvider) : ITokenSessionService
 {
@@ -110,6 +111,12 @@ public sealed class TokenSessionService(
         if (existing.UsedAtUtc is not null || existing.RevokedAtUtc is not null)
         {
             await RevokeFamilyAsync(existing.FamilyId, "Refresh token reuse or revoked token presented.", nowUtc, cancellationToken);
+            await auditLogger.RecordAsync(
+                "RefreshReuseDetected",
+                "Revoked",
+                userAccountId: existing.UserAccountId,
+                detailCode: "Identity.RefreshTokenRevoked",
+                cancellationToken: cancellationToken);
             return Result.Failure<AuthTokenPairResponse>(new Error(
                 "Identity.RefreshTokenRevoked",
                 "Refresh token has been revoked."));
@@ -146,6 +153,13 @@ public sealed class TokenSessionService(
         dbContext.RefreshTokenSessions.Add(replacement);
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        await auditLogger.RecordAsync(
+            "RefreshRotated",
+            "Success",
+            userAccountId: account.Id,
+            email: account.Email,
+            cancellationToken: cancellationToken);
+
         var accessToken = jwtTokenService.CreateAccessToken(account, existing.FamilyId);
 
         return Result.Success(new AuthTokenPairResponse(
@@ -177,6 +191,11 @@ public sealed class TokenSessionService(
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+        await auditLogger.RecordAsync(
+            "SessionLoggedOut",
+            "Success",
+            userAccountId: userAccountId,
+            cancellationToken: cancellationToken);
     }
 
     public async Task RevokeAllUserSessionsAsync(
@@ -195,6 +214,11 @@ public sealed class TokenSessionService(
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+        await auditLogger.RecordAsync(
+            "AllSessionsRevoked",
+            "Success",
+            userAccountId: userAccountId,
+            cancellationToken: cancellationToken);
     }
 
     public async Task<bool> IsSessionActiveAsync(

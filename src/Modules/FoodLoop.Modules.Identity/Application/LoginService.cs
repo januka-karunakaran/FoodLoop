@@ -22,6 +22,7 @@ public sealed class LoginService(
     IdentityDbContext dbContext,
     IAccountPasswordService passwordService,
     ITokenSessionService tokenSessionService,
+    IAuthAuditLogger auditLogger,
     IOptions<IdentitySecurityOptions> securityOptions) : ILoginService
 {
     public async Task<Result<AuthTokenPairResponse>> LoginAsync(
@@ -34,6 +35,12 @@ public sealed class LoginService(
 
         if (account is null)
         {
+            await auditLogger.RecordAsync(
+                "LoginFailed",
+                "Rejected",
+                email: request.Email,
+                detailCode: "Identity.InvalidCredentials",
+                cancellationToken: cancellationToken);
             return Result.Failure<AuthTokenPairResponse>(new Error(
                 "Identity.InvalidCredentials",
                 "Invalid email or password."));
@@ -44,11 +51,25 @@ public sealed class LoginService(
 
         if (passwordResult.IsFailure)
         {
+            await auditLogger.RecordAsync(
+                passwordResult.Error.Code == "Identity.AccountLockedOut" ? "LoginLockedOut" : "LoginFailed",
+                "Rejected",
+                userAccountId: account.Id,
+                email: account.Email,
+                detailCode: passwordResult.Error.Code,
+                cancellationToken: cancellationToken);
             return Result.Failure<AuthTokenPairResponse>(passwordResult.Error);
         }
 
         if (account.Status == AccountStatus.Suspended)
         {
+            await auditLogger.RecordAsync(
+                "LoginBlocked",
+                "Rejected",
+                userAccountId: account.Id,
+                email: account.Email,
+                detailCode: "Identity.AccountSuspended",
+                cancellationToken: cancellationToken);
             return Result.Failure<AuthTokenPairResponse>(new Error(
                 "Identity.AccountSuspended",
                 "This account has been suspended."));
@@ -57,12 +78,25 @@ public sealed class LoginService(
         if (account.Status == AccountStatus.PendingVerification &&
             securityOptions.Value.RequireEmailVerificationForLogin)
         {
+            await auditLogger.RecordAsync(
+                "LoginBlocked",
+                "Rejected",
+                userAccountId: account.Id,
+                email: account.Email,
+                detailCode: "Identity.EmailNotVerified",
+                cancellationToken: cancellationToken);
             return Result.Failure<AuthTokenPairResponse>(new Error(
                 "Identity.EmailNotVerified",
                 "Email address must be verified before signing in."));
         }
 
         var tokens = await tokenSessionService.IssueSessionAsync(account, cancellationToken);
+        await auditLogger.RecordAsync(
+            "LoginSucceeded",
+            "Success",
+            userAccountId: account.Id,
+            email: account.Email,
+            cancellationToken: cancellationToken);
         return Result.Success(tokens);
     }
 }
