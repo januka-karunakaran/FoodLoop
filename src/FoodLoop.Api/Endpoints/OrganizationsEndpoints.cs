@@ -107,6 +107,87 @@ public static class OrganizationsEndpoints
             })
             .AddEndpointFilter<ValidationFilter<UpdateOrganizationProfileRequest>>();
 
+        orgs.MapPost("/{organizationId:guid}/evidence", async (
+                Guid organizationId,
+                IFormFile file,
+                ClaimsPrincipal user,
+                IVerificationEvidenceService evidenceService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                await using var stream = file.OpenReadStream();
+                var result = await evidenceService.UploadAsync(
+                    organizationId,
+                    accountId,
+                    file.FileName,
+                    file.ContentType,
+                    file.Length,
+                    stream,
+                    cancellationToken);
+
+                if (result.IsFailure)
+                {
+                    return MapOrganizationError(result.Error);
+                }
+
+                return Results.Created(
+                    $"/api/v1/organizations/{organizationId}/evidence/{result.Value.Id}/download",
+                    result.Value);
+            })
+            .DisableAntiforgery();
+
+        orgs.MapGet("/{organizationId:guid}/evidence", async (
+                Guid organizationId,
+                ClaimsPrincipal user,
+                IVerificationEvidenceService evidenceService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var isAdmin = user.IsInRole(nameof(PlatformRole.Administrator));
+                var result = await evidenceService.ListAsync(organizationId, accountId, isAdmin, cancellationToken);
+                if (result.IsFailure)
+                {
+                    return MapOrganizationError(result.Error);
+                }
+
+                return Results.Ok(result.Value);
+            });
+
+        orgs.MapGet("/{organizationId:guid}/evidence/{evidenceId:guid}/download", async (
+                Guid organizationId,
+                Guid evidenceId,
+                ClaimsPrincipal user,
+                HttpContext httpContext,
+                IVerificationEvidenceService evidenceService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var isAdmin = user.IsInRole(nameof(PlatformRole.Administrator));
+                var result = await evidenceService.DownloadAsync(organizationId, evidenceId, accountId, isAdmin, cancellationToken);
+                if (result.IsFailure)
+                {
+                    return MapOrganizationError(result.Error);
+                }
+
+                httpContext.Response.Headers.XContentTypeOptions = "nosniff";
+                return Results.File(
+                    result.Value.Content,
+                    result.Value.ContentType,
+                    fileDownloadName: result.Value.FileName);
+            });
+
         return v1;
     }
 
@@ -114,7 +195,7 @@ public static class OrganizationsEndpoints
     {
         var statusCode = error.Code switch
         {
-            "organizations.not_found" => StatusCodes.Status404NotFound,
+            "organizations.not_found" or "organizations.evidence_not_found" => StatusCodes.Status404NotFound,
             "organizations.forbidden" => StatusCodes.Status403Forbidden,
             "organizations.duplicate_name" or "organizations.conflict" => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest
