@@ -218,6 +218,7 @@ var v1 = app.MapGroup("/api/v{version:apiVersion}")
     .MapToApiVersion(new ApiVersion(1, 0));
 
 v1.MapIdentityEndpoints();
+v1.MapOrganizationsEndpoints();
 
 v1.MapGet("/system/info", () => Results.Ok(Result.Success(new
 {
