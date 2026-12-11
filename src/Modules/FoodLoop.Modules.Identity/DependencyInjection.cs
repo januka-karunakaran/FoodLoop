@@ -58,6 +58,7 @@ public static class DependencyInjection
         services.TryAddScoped<IEmailVerificationSender, LoggingEmailVerificationSender>();
         services.AddScoped<IEmailVerificationService, EmailVerificationService>();
         services.AddScoped<IRegistrationService, RegistrationService>();
+        services.AddScoped<ILoginService, LoginService>();
 
         return services;
     }
