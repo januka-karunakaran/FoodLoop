@@ -41,6 +41,7 @@ public static class DependencyInjection
         services.AddSingleton<IPrivateEvidenceStorage, LocalPrivateEvidenceStorage>();
         services.AddScoped<IOrganizationService, OrganizationService>();
         services.AddScoped<IVerificationEvidenceService, VerificationEvidenceService>();
+        services.AddScoped<IOrganizationEligibilityService, OrganizationEligibilityService>();
 
         return services;
     }

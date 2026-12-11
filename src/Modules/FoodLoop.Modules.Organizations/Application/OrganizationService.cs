@@ -61,6 +61,8 @@ public sealed record AdminVerificationQueueItem(
 
 public sealed record VerificationDecisionRequest(string? Notes = null);
 
+public sealed record SuspendOrganizationRequest(string Reason);
+
 public interface IOrganizationService
 {
     Task<Result<OrganizationSummaryResponse>> CreateAsync(
@@ -106,6 +108,16 @@ public interface IOrganizationService
     Task<Result<OrganizationProfileResponse>> RejectVerificationAsync(
         Guid organizationId,
         string notes,
+        CancellationToken cancellationToken);
+
+    Task<Result<OrganizationProfileResponse>> SuspendOrganizationAsync(
+        Guid organizationId,
+        string reason,
+        CancellationToken cancellationToken);
+
+    Task<Result<OrganizationProfileResponse>> ReinstateOrganizationAsync(
+        Guid organizationId,
+        string? notes,
         CancellationToken cancellationToken);
 }
 
@@ -415,6 +427,24 @@ public sealed class OrganizationService(
         ApplyVerificationTransitionAsync(
             organizationId,
             (org, now) => org.Reject(notes, now),
+            cancellationToken);
+
+    public Task<Result<OrganizationProfileResponse>> SuspendOrganizationAsync(
+        Guid organizationId,
+        string reason,
+        CancellationToken cancellationToken) =>
+        ApplyVerificationTransitionAsync(
+            organizationId,
+            (org, now) => org.Suspend(reason, now),
+            cancellationToken);
+
+    public Task<Result<OrganizationProfileResponse>> ReinstateOrganizationAsync(
+        Guid organizationId,
+        string? notes,
+        CancellationToken cancellationToken) =>
+        ApplyVerificationTransitionAsync(
+            organizationId,
+            (org, now) => org.Reinstate(notes, now),
             cancellationToken);
 
     private async Task<Result<OrganizationProfileResponse>> ApplyVerificationTransitionAsync(

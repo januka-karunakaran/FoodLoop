@@ -209,6 +209,45 @@ public static class OrganizationsEndpoints
                 return Results.Ok(result.Value);
             });
 
+        orgs.MapGet("/{organizationId:guid}/eligibility", async (
+                Guid organizationId,
+                string? action,
+                ClaimsPrincipal user,
+                IOrganizationService organizationService,
+                IOrganizationEligibilityService eligibilityService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var isAdmin = user.IsInRole(nameof(PlatformRole.Administrator));
+                var accessCheck = await organizationService.GetByIdAsync(organizationId, accountId, isAdmin, cancellationToken);
+                if (accessCheck.IsFailure)
+                {
+                    return MapOrganizationError(accessCheck.Error);
+                }
+
+                var normalizedAction = action?.Trim().ToLowerInvariant();
+                var result = normalizedAction switch
+                {
+                    "publish" => await eligibilityService.CanPublishOffersAsync(organizationId, accountId, cancellationToken),
+                    "claim" => await eligibilityService.CanClaimOffersAsync(organizationId, accountId, cancellationToken),
+                    _ => null
+                };
+
+                if (result is null)
+                {
+                    return Results.Problem(
+                        title: "Query parameter 'action' must be 'publish' or 'claim'.",
+                        statusCode: StatusCodes.Status400BadRequest,
+                        type: "https://httpstatuses.io/400");
+                }
+
+                return Results.Ok(result);
+            });
+
         var adminOrgs = v1.MapGroup("/admin/organizations")
             .RequireAuthorization(AuthorizationPolicies.RequireAdministrator);
 
@@ -252,6 +291,27 @@ public static class OrganizationsEndpoints
                 return result.IsFailure ? MapOrganizationError(result.Error) : Results.Ok(result.Value);
             })
             .AddEndpointFilter<ValidationFilter<VerificationDecisionRequest>>();
+
+        adminOrgs.MapPost("/{organizationId:guid}/suspend", async (
+                Guid organizationId,
+                SuspendOrganizationRequest request,
+                IOrganizationService organizationService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await organizationService.SuspendOrganizationAsync(organizationId, request.Reason, cancellationToken);
+                return result.IsFailure ? MapOrganizationError(result.Error) : Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<SuspendOrganizationRequest>>();
+
+        adminOrgs.MapPost("/{organizationId:guid}/reinstate", async (
+                Guid organizationId,
+                VerificationDecisionRequest? request,
+                IOrganizationService organizationService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await organizationService.ReinstateOrganizationAsync(organizationId, request?.Notes, cancellationToken);
+                return result.IsFailure ? MapOrganizationError(result.Error) : Results.Ok(result.Value);
+            });
 
         return v1;
     }
@@ -338,5 +398,18 @@ public sealed class VerificationDecisionRequestValidator : AbstractValidator<Ver
         RuleFor(x => x.Notes)
             .NotEmpty()
             .MaximumLength(2000);
+    }
+}
+
+/// <summary>
+/// FluentValidation rules for <see cref="SuspendOrganizationRequest"/>.
+/// </summary>
+public sealed class SuspendOrganizationRequestValidator : AbstractValidator<SuspendOrganizationRequest>
+{
+    public SuspendOrganizationRequestValidator()
+    {
+        RuleFor(x => x.Reason)
+            .NotEmpty()
+            .MaximumLength(1000);
     }
 }
