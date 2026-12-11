@@ -26,6 +26,22 @@ public interface ITokenSessionService
     Task<AuthTokenPairResponse> IssueSessionAsync(UserAccount account, CancellationToken cancellationToken);
 
     Task<Result<AuthTokenPairResponse>> RefreshAsync(string rawRefreshToken, CancellationToken cancellationToken);
+
+    Task RevokeSessionFamilyAsync(
+        Guid familyId,
+        Guid userAccountId,
+        string reason,
+        CancellationToken cancellationToken);
+
+    Task RevokeAllUserSessionsAsync(
+        Guid userAccountId,
+        string reason,
+        CancellationToken cancellationToken);
+
+    Task<bool> IsSessionActiveAsync(
+        Guid familyId,
+        Guid userAccountId,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -142,6 +158,70 @@ public sealed class TokenSessionService(
             rawReplacement,
             replacement.ExpiresAtUtc,
             existing.FamilyId));
+    }
+
+    public async Task RevokeSessionFamilyAsync(
+        Guid familyId,
+        Guid userAccountId,
+        string reason,
+        CancellationToken cancellationToken)
+    {
+        var nowUtc = timeProvider.GetUtcNow();
+        var tokens = await dbContext.RefreshTokenSessions
+            .Where(t => t.FamilyId == familyId && t.UserAccountId == userAccountId && t.RevokedAtUtc == null)
+            .ToListAsync(cancellationToken);
+
+        foreach (var token in tokens)
+        {
+            token.Revoke(reason, nowUtc);
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task RevokeAllUserSessionsAsync(
+        Guid userAccountId,
+        string reason,
+        CancellationToken cancellationToken)
+    {
+        var nowUtc = timeProvider.GetUtcNow();
+        var tokens = await dbContext.RefreshTokenSessions
+            .Where(t => t.UserAccountId == userAccountId && t.RevokedAtUtc == null)
+            .ToListAsync(cancellationToken);
+
+        foreach (var token in tokens)
+        {
+            token.Revoke(reason, nowUtc);
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<bool> IsSessionActiveAsync(
+        Guid familyId,
+        Guid userAccountId,
+        CancellationToken cancellationToken)
+    {
+        var nowUtc = timeProvider.GetUtcNow();
+
+        var isAccountActive = await dbContext.UserAccounts
+            .AsNoTracking()
+            .AnyAsync(a => a.Id == userAccountId && a.Status == AccountStatus.Active, cancellationToken);
+
+        if (!isAccountActive)
+        {
+            return false;
+        }
+
+        return await dbContext.RefreshTokenSessions
+            .AsNoTracking()
+            .AnyAsync(
+                t => t.FamilyId == familyId &&
+                     t.UserAccountId == userAccountId &&
+                     t.UsedAtUtc == null &&
+                     t.RevokedAtUtc == null &&
+                     t.ExpiresAtUtc > nowUtc,
+                cancellationToken);
     }
 
     private async Task RevokeFamilyAsync(

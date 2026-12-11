@@ -1,3 +1,5 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using FluentValidation;
 using FoodLoop.Api.Conventions;
 using FoodLoop.Modules.Identity.Application;
@@ -128,7 +130,75 @@ public static class IdentityEndpoints
             .AddEndpointFilter<ValidationFilter<RefreshTokenRequest>>()
             .AllowAnonymous();
 
+        auth.MapPost("/logout", async (
+                ClaimsPrincipal user,
+                ITokenSessionService tokenSessionService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetSessionClaims(user, out var accountId, out var familyId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                await tokenSessionService.RevokeSessionFamilyAsync(
+                    familyId,
+                    accountId,
+                    "User logged out.",
+                    cancellationToken);
+
+                return Results.NoContent();
+            })
+            .RequireAuthorization();
+
+        auth.MapPost("/revoke-all-sessions", async (
+                ClaimsPrincipal user,
+                ITokenSessionService tokenSessionService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetSessionClaims(user, out var accountId, out _))
+                {
+                    return Results.Unauthorized();
+                }
+
+                await tokenSessionService.RevokeAllUserSessionsAsync(
+                    accountId,
+                    "User revoked all active sessions.",
+                    cancellationToken);
+
+                return Results.NoContent();
+            })
+            .RequireAuthorization();
+
+        auth.MapGet("/me", (ClaimsPrincipal user) =>
+            {
+                if (!TryGetSessionClaims(user, out var accountId, out var familyId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                return Results.Ok(new
+                {
+                    accountId,
+                    email = user.FindFirst(JwtRegisteredClaimNames.Email)?.Value,
+                    fullName = user.FindFirst("name")?.Value,
+                    role = user.FindFirst("role")?.Value,
+                    sessionFamilyId = familyId
+                });
+            })
+            .RequireAuthorization();
+
         return v1;
+    }
+
+    private static bool TryGetSessionClaims(ClaimsPrincipal user, out Guid accountId, out Guid familyId)
+    {
+        accountId = Guid.Empty;
+        familyId = Guid.Empty;
+
+        var sub = user.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+        var sid = user.FindFirst(JwtTokenService.SessionIdClaimType)?.Value;
+
+        return Guid.TryParse(sub, out accountId) && Guid.TryParse(sid, out familyId);
     }
 }
 
