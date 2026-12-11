@@ -16,6 +16,8 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
 
     public DbSet<RefreshTokenSession> RefreshTokenSessions => Set<RefreshTokenSession>();
 
+    public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -93,6 +95,27 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
 
             entity.HasIndex(e => e.FamilyId)
                 .HasDatabaseName("ix_refresh_token_sessions_family_id");
+
+            entity.HasOne<UserAccount>()
+                .WithMany()
+                .HasForeignKey(e => e.UserAccountId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PasswordResetToken>(entity =>
+        {
+            entity.ToTable("password_reset_tokens", Schema);
+            entity.HasKey(e => e.Id);
+
+            entity.Property(e => e.UserAccountId).IsRequired();
+            entity.Property(e => e.TokenHash).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.ExpiresAtUtc).IsRequired();
+            entity.Property(e => e.ConsumedAtUtc);
+            entity.Property(e => e.CreatedAtUtc).IsRequired();
+
+            entity.HasIndex(e => e.TokenHash)
+                .IsUnique()
+                .HasDatabaseName("ix_password_reset_tokens_token_hash");
 
             entity.HasOne<UserAccount>()
                 .WithMany()

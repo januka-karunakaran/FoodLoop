@@ -130,6 +130,47 @@ public static class IdentityEndpoints
             .AddEndpointFilter<ValidationFilter<RefreshTokenRequest>>()
             .AllowAnonymous();
 
+        auth.MapPost("/password-reset/initiate", async (
+                InitiatePasswordResetRequest request,
+                IPasswordResetService passwordResetService,
+                CancellationToken cancellationToken) =>
+            {
+                await passwordResetService.InitiateResetAsync(request.Email, cancellationToken);
+                return Results.Accepted(value: new
+                {
+                    message = "If an eligible account exists for that email, a password reset link has been sent."
+                });
+            })
+            .AddEndpointFilter<ValidationFilter<InitiatePasswordResetRequest>>()
+            .AllowAnonymous();
+
+        auth.MapPost("/password-reset/complete", async (
+                CompletePasswordResetRequest request,
+                IPasswordResetService passwordResetService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await passwordResetService.CompleteResetAsync(
+                    request.Token,
+                    request.NewPassword,
+                    cancellationToken);
+
+                if (result.IsFailure)
+                {
+                    return Results.Problem(
+                        title: result.Error.Message,
+                        statusCode: StatusCodes.Status400BadRequest,
+                        type: "https://httpstatuses.io/400",
+                        extensions: new Dictionary<string, object?>
+                        {
+                            ["code"] = result.Error.Code
+                        });
+                }
+
+                return Results.Ok(new { reset = true });
+            })
+            .AddEndpointFilter<ValidationFilter<CompletePasswordResetRequest>>()
+            .AllowAnonymous();
+
         auth.MapPost("/logout", async (
                 ClaimsPrincipal user,
                 ITokenSessionService tokenSessionService,
@@ -279,5 +320,37 @@ public sealed class RefreshTokenRequestValidator : AbstractValidator<RefreshToke
     public RefreshTokenRequestValidator()
     {
         RuleFor(x => x.RefreshToken).NotEmpty().MaximumLength(512);
+    }
+}
+
+/// <summary>
+/// Validates <see cref="InitiatePasswordResetRequest"/> payloads.
+/// </summary>
+public sealed class InitiatePasswordResetRequestValidator : AbstractValidator<InitiatePasswordResetRequest>
+{
+    public InitiatePasswordResetRequestValidator()
+    {
+        RuleFor(x => x.Email).NotEmpty().MaximumLength(320).EmailAddress();
+    }
+}
+
+/// <summary>
+/// Validates <see cref="CompletePasswordResetRequest"/> payloads.
+/// </summary>
+public sealed class CompletePasswordResetRequestValidator : AbstractValidator<CompletePasswordResetRequest>
+{
+    public CompletePasswordResetRequestValidator(IPasswordPolicyValidator passwordPolicyValidator)
+    {
+        RuleFor(x => x.Token).NotEmpty().MaximumLength(512);
+        RuleFor(x => x.NewPassword)
+            .NotEmpty()
+            .Custom((password, context) =>
+            {
+                var result = passwordPolicyValidator.Validate(password);
+                if (result.IsFailure)
+                {
+                    context.AddFailure(result.Error.Message);
+                }
+            });
     }
 }
