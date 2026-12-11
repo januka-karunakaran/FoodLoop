@@ -44,6 +44,10 @@ builder.Services.AddIdentityModule(
     databaseOptions.ConnectionString,
     databaseOptions.MaxPoolSize,
     databaseOptions.CommandTimeoutSeconds);
+builder.Services.AddOrganizationsModule(
+    databaseOptions.ConnectionString,
+    databaseOptions.MaxPoolSize,
+    databaseOptions.CommandTimeoutSeconds);
 
 var jwtOptions = builder.Configuration
     .GetSection(JwtOptions.SectionName)
