@@ -2,6 +2,7 @@ using Asp.Versioning;
 using FluentValidation;
 using FoodLoop.Api.Configuration;
 using FoodLoop.Api.Conventions;
+using FoodLoop.Api.Endpoints;
 using FoodLoop.Api.Health;
 using FoodLoop.Api.Options;
 using FoodLoop.Infrastructure;
@@ -90,6 +91,8 @@ var versionSet = app.NewApiVersionSet()
 var v1 = app.MapGroup("/api/v{version:apiVersion}")
     .WithApiVersionSet(versionSet)
     .MapToApiVersion(new ApiVersion(1, 0));
+
+v1.MapIdentityEndpoints();
 
 v1.MapGet("/system/info", () => Results.Ok(Result.Success(new
 {

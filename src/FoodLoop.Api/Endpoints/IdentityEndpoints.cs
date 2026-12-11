@@ -1,0 +1,78 @@
+using FluentValidation;
+using FoodLoop.Api.Conventions;
+using FoodLoop.Modules.Identity.Application;
+using FoodLoop.Modules.Identity.Domain;
+using FoodLoop.Modules.Identity.Security;
+
+namespace FoodLoop.Api.Endpoints;
+
+/// <summary>
+/// Maps Identity module endpoints onto the versioned API route group.
+/// </summary>
+public static class IdentityEndpoints
+{
+    public static RouteGroupBuilder MapIdentityEndpoints(this RouteGroupBuilder v1)
+    {
+        var auth = v1.MapGroup("/auth");
+
+        auth.MapPost("/register", async (
+                RegisterAccountRequest request,
+                IRegistrationService registrationService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await registrationService.RegisterAsync(request, cancellationToken);
+                if (result.IsFailure)
+                {
+                    return Results.Problem(
+                        title: result.Error.Message,
+                        statusCode: StatusCodes.Status400BadRequest,
+                        type: "https://httpstatuses.io/400",
+                        extensions: new Dictionary<string, object?>
+                        {
+                            ["code"] = result.Error.Code
+                        });
+                }
+
+                return Results.Accepted(value: result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<RegisterAccountRequest>>()
+            .AllowAnonymous();
+
+        return v1;
+    }
+}
+
+/// <summary>
+/// Validates <see cref="RegisterAccountRequest"/> payloads.
+/// </summary>
+public sealed class RegisterAccountRequestValidator : AbstractValidator<RegisterAccountRequest>
+{
+    public RegisterAccountRequestValidator(IPasswordPolicyValidator passwordPolicyValidator)
+    {
+        RuleFor(x => x.Email)
+            .NotEmpty()
+            .MaximumLength(320)
+            .EmailAddress();
+
+        RuleFor(x => x.FullName)
+            .NotEmpty()
+            .MinimumLength(2)
+            .MaximumLength(200);
+
+        RuleFor(x => x.Role)
+            .IsInEnum()
+            .Must(role => role != PlatformRole.Administrator)
+            .WithMessage("Administrator accounts cannot be self-registered.");
+
+        RuleFor(x => x.Password)
+            .NotEmpty()
+            .Custom((password, context) =>
+            {
+                var result = passwordPolicyValidator.Validate(password);
+                if (result.IsFailure)
+                {
+                    context.AddFailure(result.Error.Message);
+                }
+            });
+    }
+}

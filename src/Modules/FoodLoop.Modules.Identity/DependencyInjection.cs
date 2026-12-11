@@ -1,3 +1,4 @@
+using FoodLoop.Modules.Identity.Application;
 using FoodLoop.Modules.Identity.Domain;
 using FoodLoop.Modules.Identity.Options;
 using FoodLoop.Modules.Identity.Persistence;
@@ -54,6 +55,7 @@ public static class DependencyInjection
         services.AddScoped<IPasswordHasher<UserAccount>, PasswordHasher<UserAccount>>();
         services.AddScoped<IPasswordPolicyValidator, PasswordPolicyValidator>();
         services.AddScoped<IAccountPasswordService, AccountPasswordService>();
+        services.AddScoped<IRegistrationService, RegistrationService>();
 
         return services;
     }
