@@ -1,4 +1,8 @@
+using Asp.Versioning;
+using FluentValidation;
 using FoodLoop.Api.Configuration;
+using FoodLoop.Api.Conventions;
+using FoodLoop.Api.Health;
 using FoodLoop.Api.Options;
 using FoodLoop.Infrastructure;
 using FoodLoop.Modules.Claims;
@@ -25,9 +29,35 @@ builder.Services.AddFoodLoopPersistence(
     databaseOptions.MaxPoolSize,
     databaseOptions.CommandTimeoutSeconds);
 
+builder.Services.AddProblemDetails(options =>
+{
+    options.CustomizeProblemDetails = context =>
+    {
+        context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier;
+    };
+});
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+builder.Services.AddValidatorsFromAssemblyContaining<Program>();
+
+builder.Services.AddApiVersioning(options =>
+{
+    options.DefaultApiVersion = new ApiVersion(1, 0);
+    options.AssumeDefaultVersionWhenUnspecified = true;
+    options.ReportApiVersions = true;
+    options.ApiVersionReader = ApiVersionReader.Combine(
+        new UrlSegmentApiVersionReader(),
+        new HeaderApiVersionReader("X-Api-Version"));
+});
+
+builder.Services.AddHealthChecks()
+    .AddCheck<PostgresReadinessHealthCheck>("postgres", tags: ["ready"]);
+
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
+
+app.UseExceptionHandler();
+app.UseStatusCodePages();
 
 if (app.Environment.IsDevelopment())
 {
@@ -48,6 +78,30 @@ string[] registeredModules =
     ReportingModule.Name
 ];
 
+var versionSet = app.NewApiVersionSet()
+    .HasApiVersion(new ApiVersion(1, 0))
+    .ReportApiVersions()
+    .Build();
+
+var v1 = app.MapGroup("/api/v{version:apiVersion}")
+    .WithApiVersionSet(versionSet)
+    .MapToApiVersion(new ApiVersion(1, 0));
+
+v1.MapGet("/system/info", () => Results.Ok(Result.Success(new
+{
+    service = "FoodLoop.Api",
+    apiVersion = "1.0",
+    modules = registeredModules
+}).Value));
+
+v1.MapPost("/system/validate-contract", (ContractProbeRequest request) => Results.Ok(new
+{
+    accepted = true,
+    name = request.Name
+})).AddEndpointFilter<ValidationFilter<ContractProbeRequest>>();
+
+app.MapFoodLoopHealthEndpoints();
+
 app.MapGet("/", () => Results.Ok(Result.Success(new
 {
     service = "FoodLoop.Api",
@@ -56,6 +110,22 @@ app.MapGet("/", () => Results.Ok(Result.Success(new
 }).Value));
 
 app.Run();
+
+/// <summary>
+/// Contract probe request used to verify FluentValidation and ProblemDetails conventions.
+/// </summary>
+public sealed record ContractProbeRequest(string Name);
+
+/// <summary>
+/// Validator for <see cref="ContractProbeRequest"/>.
+/// </summary>
+public sealed class ContractProbeRequestValidator : AbstractValidator<ContractProbeRequest>
+{
+    public ContractProbeRequestValidator()
+    {
+        RuleFor(x => x.Name).NotEmpty().MaximumLength(64);
+    }
+}
 
 /// <summary>
 /// Entry point marker for integration testing.
