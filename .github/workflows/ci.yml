@@ -41,6 +41,46 @@ jobs:
       - name: Validate Docker Compose configuration
         run: docker compose --env-file .env.example config --quiet
 
+  integration-services-smoke:
+    name: Integration Services Smoke
+    runs-on: ubuntu-latest
+    needs: repo-hygiene
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5-alpine
+        env:
+          POSTGRES_DB: foodloop_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_synthetic_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d foodloop_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Verify PostGIS and Redis service readiness
+        run: |
+          PGPASSWORD=ci_synthetic_password psql -h localhost -U postgres -d foodloop_ci -c "CREATE EXTENSION IF NOT EXISTS postgis; SELECT PostGIS_Version();"
+          python3 - <<'PY'
+          import socket
+          with socket.create_connection(("localhost", 6379), timeout=5) as sock:
+              sock.sendall(b"*1\r\n$4\r\nPING\r\n")
+              resp = sock.recv(64)
+              print("Redis response:", resp)
+              assert resp.startswith(b"+PONG"), f"Unexpected Redis response: {resp}"
+          PY
+
   dotnet-build-test:
     name: .NET Build & Test
     runs-on: ubuntu-latest
@@ -49,30 +89,56 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check for .NET solution
-        id: check_sln
-        run: |
-          if ls *.sln >/dev/null 2>&1 || ls *.slnx >/dev/null 2>&1; then
-            echo "has_sln=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_sln=false" >> "$GITHUB_OUTPUT"
-            echo "No .NET solution present yet (pre-F01-002 baseline)."
-          fi
-
       - name: Setup .NET 10 SDK
-        if: steps.check_sln.outputs.has_sln == 'true'
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
 
       - name: Restore dependencies
-        if: steps.check_sln.outputs.has_sln == 'true'
-        run: dotnet restore
+        run: dotnet restore FoodLoop.slnx
 
       - name: Build solution
-        if: steps.check_sln.outputs.has_sln == 'true'
-        run: dotnet build -c Release --no-restore
+        run: dotnet build FoodLoop.slnx -c Release --no-restore
 
-      - name: Run tests
-        if: steps.check_sln.outputs.has_sln == 'true'
-        run: dotnet test -c Release --no-build --verbosity normal
+      - name: Run unit tests with TRX evidence
+        run: |
+          dotnet test tests/FoodLoop.UnitTests/FoodLoop.UnitTests.csproj -c Release --no-build --logger "trx;LogFileName=unit-tests.trx" --results-directory TestResults --verbosity normal
+
+      - name: Run integration tests with TRX evidence
+        run: |
+          dotnet test tests/FoodLoop.IntegrationTests/FoodLoop.IntegrationTests.csproj -c Release --no-build --logger "trx;LogFileName=integration-tests.trx" --results-directory TestResults --verbosity normal
+
+      - name: Enforce nonempty test evidence
+        run: |
+          python3 - <<'PY'
+          import glob, sys, xml.etree.ElementTree as ET
+          trx_files = sorted(glob.glob("TestResults/*.trx"))
+          if len(trx_files) < 2:
+              print(f"ERROR: Expected at least 2 TRX files, found {trx_files}")
+              sys.exit(1)
+          ns = {"t": "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"}
+          total_passed = 0
+          for path in trx_files:
+              root = ET.parse(path).getroot()
+              counters = root.find(".//t:Counters", ns)
+              if counters is None:
+                  print(f"ERROR: Missing Counters in {path}")
+                  sys.exit(1)
+              executed = int(counters.attrib.get("executed", "0"))
+              passed = int(counters.attrib.get("passed", "0"))
+              failed = int(counters.attrib.get("failed", "0"))
+              print(f"{path}: executed={executed}, passed={passed}, failed={failed}")
+              if executed <= 0 or passed <= 0 or failed != 0:
+                  print(f"ERROR: Nonempty passing test requirement violated in {path}")
+                  sys.exit(1)
+              total_passed += passed
+          print(f"OK: Verified {total_passed} passed tests across {len(trx_files)} suites.")
+          PY
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults/*.trx
+          if-no-files-found: error
