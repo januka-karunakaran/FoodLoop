@@ -248,6 +248,57 @@ public static class OrganizationsEndpoints
                 return Results.Ok(result);
             });
 
+        orgs.MapPost("/{organizationId:guid}/invitations", async (
+                Guid organizationId,
+                CreateOrganizationInvitationRequest request,
+                ClaimsPrincipal user,
+                IOrganizationInvitationService invitationService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await invitationService.CreateInvitationAsync(organizationId, accountId, request, cancellationToken);
+                if (result.IsFailure)
+                {
+                    return MapOrganizationError(result.Error);
+                }
+
+                return Results.Created($"/api/v1/organizations/{organizationId}/invitations/{result.Value.Id}", result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<CreateOrganizationInvitationRequest>>();
+
+        orgs.MapPost("/invitations/accept", async (
+                AcceptOrganizationInvitationRequest request,
+                ClaimsPrincipal user,
+                IOrganizationInvitationService invitationService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var email = user.FindFirst(JwtRegisteredClaimNames.Email)?.Value
+                    ?? user.FindFirst(ClaimTypes.Email)?.Value;
+
+                if (string.IsNullOrWhiteSpace(email))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await invitationService.AcceptInvitationAsync(request.Token, accountId, email, cancellationToken);
+                if (result.IsFailure)
+                {
+                    return MapOrganizationError(result.Error);
+                }
+
+                return Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<AcceptOrganizationInvitationRequest>>();
+
         var adminOrgs = v1.MapGroup("/admin/organizations")
             .RequireAuthorization(AuthorizationPolicies.RequireAdministrator);
 
@@ -321,8 +372,8 @@ public static class OrganizationsEndpoints
         var statusCode = error.Code switch
         {
             "organizations.not_found" or "organizations.evidence_not_found" => StatusCodes.Status404NotFound,
-            "organizations.forbidden" => StatusCodes.Status403Forbidden,
-            "organizations.duplicate_name" or "organizations.conflict" or "organizations.invalid_transition" => StatusCodes.Status409Conflict,
+            "organizations.forbidden" or "organizations.invitation_wrong_identity" => StatusCodes.Status403Forbidden,
+            "organizations.duplicate_name" or "organizations.conflict" or "organizations.invalid_transition" or "organizations.invitation_already_accepted" => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest
         };
 
@@ -411,5 +462,36 @@ public sealed class SuspendOrganizationRequestValidator : AbstractValidator<Susp
         RuleFor(x => x.Reason)
             .NotEmpty()
             .MaximumLength(1000);
+    }
+}
+
+/// <summary>
+/// FluentValidation rules for <see cref="CreateOrganizationInvitationRequest"/>.
+/// </summary>
+public sealed class CreateOrganizationInvitationRequestValidator : AbstractValidator<CreateOrganizationInvitationRequest>
+{
+    public CreateOrganizationInvitationRequestValidator()
+    {
+        RuleFor(x => x.InvitedEmail)
+            .NotEmpty()
+            .EmailAddress()
+            .MaximumLength(320);
+
+        RuleFor(x => x.Role)
+            .Must(role => role == OrganizationRole.Staff || role == OrganizationRole.Collector)
+            .WithMessage("Invitations may only grant Staff or Collector roles.");
+    }
+}
+
+/// <summary>
+/// FluentValidation rules for <see cref="AcceptOrganizationInvitationRequest"/>.
+/// </summary>
+public sealed class AcceptOrganizationInvitationRequestValidator : AbstractValidator<AcceptOrganizationInvitationRequest>
+{
+    public AcceptOrganizationInvitationRequestValidator()
+    {
+        RuleFor(x => x.Token)
+            .NotEmpty()
+            .MaximumLength(512);
     }
 }

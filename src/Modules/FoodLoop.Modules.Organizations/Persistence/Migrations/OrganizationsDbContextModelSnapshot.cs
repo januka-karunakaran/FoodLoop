@@ -124,6 +124,65 @@ namespace FoodLoop.Modules.Organizations.Persistence.Migrations
                     b.ToTable("organizations", "organizations");
                 });
 
+            modelBuilder.Entity("FoodLoop.Modules.Organizations.Domain.OrganizationInvitation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("AcceptedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("AcceptedByAccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("InvitedByAccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("InvitedEmail")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<string>("NormalizedInvitedEmail")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("RevokedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_organization_invitations_token_hash");
+
+                    b.HasIndex("OrganizationId", "NormalizedInvitedEmail")
+                        .HasDatabaseName("ix_organization_invitations_org_email");
+
+                    b.ToTable("organization_invitations", "organizations");
+                });
+
             modelBuilder.Entity("FoodLoop.Modules.Organizations.Domain.OrganizationMembership", b =>
                 {
                     b.Property<Guid>("Id")
@@ -211,6 +270,15 @@ namespace FoodLoop.Modules.Organizations.Persistence.Migrations
                         .HasDatabaseName("ix_verification_evidences_organization_id");
 
                     b.ToTable("verification_evidences", "organizations");
+                });
+
+            modelBuilder.Entity("FoodLoop.Modules.Organizations.Domain.OrganizationInvitation", b =>
+                {
+                    b.HasOne("FoodLoop.Modules.Organizations.Domain.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("FoodLoop.Modules.Organizations.Domain.OrganizationMembership", b =>
