@@ -19,6 +19,35 @@ public sealed record OrganizationSummaryResponse(
     OrganizationRole MyRole,
     DateTimeOffset CreatedAtUtc);
 
+public sealed record UpdateOrganizationProfileRequest(
+    string AddressLine1,
+    string City,
+    string District,
+    string? PostalCode,
+    string ContactPhone,
+    string ContactEmail,
+    string ServiceAreaDescription,
+    double? Latitude = null,
+    double? Longitude = null);
+
+public sealed record OrganizationProfileResponse(
+    Guid Id,
+    string Name,
+    OrganizationType Type,
+    OrganizationVerificationStatus VerificationStatus,
+    string? RegistrationNumber,
+    string? AddressLine1,
+    string? City,
+    string? District,
+    string? PostalCode,
+    string? ContactPhone,
+    string? ContactEmail,
+    string? ServiceAreaDescription,
+    double? Latitude,
+    double? Longitude,
+    bool HasCompleteProfileMetadata,
+    DateTimeOffset UpdatedAtUtc);
+
 public interface IOrganizationService
 {
     Task<Result<OrganizationSummaryResponse>> CreateAsync(
@@ -28,6 +57,18 @@ public interface IOrganizationService
 
     Task<IReadOnlyList<OrganizationSummaryResponse>> GetMyOrganizationsAsync(
         Guid accountId,
+        CancellationToken cancellationToken);
+
+    Task<Result<OrganizationProfileResponse>> UpdateProfileAsync(
+        Guid organizationId,
+        Guid actorAccountId,
+        UpdateOrganizationProfileRequest request,
+        CancellationToken cancellationToken);
+
+    Task<Result<OrganizationProfileResponse>> GetByIdAsync(
+        Guid organizationId,
+        Guid actorAccountId,
+        bool isAdministrator,
         CancellationToken cancellationToken);
 }
 
@@ -140,4 +181,116 @@ public sealed class OrganizationService(
                 organization.CreatedAtUtc))
             .ToListAsync(cancellationToken);
     }
+
+    public async Task<Result<OrganizationProfileResponse>> UpdateProfileAsync(
+        Guid organizationId,
+        Guid actorAccountId,
+        UpdateOrganizationProfileRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var organization = await dbContext.Organizations
+            .SingleOrDefaultAsync(o => o.Id == organizationId, cancellationToken);
+
+        if (organization is null)
+        {
+            return Result.Failure<OrganizationProfileResponse>(
+                new Error("organizations.not_found", "Organization was not found."));
+        }
+
+        var membership = await dbContext.Memberships
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                m => m.OrganizationId == organizationId &&
+                     m.AccountId == actorAccountId &&
+                     m.Status == MembershipStatus.Active,
+                cancellationToken);
+
+        if (membership is null ||
+            (membership.Role != OrganizationRole.Owner && membership.Role != OrganizationRole.Staff))
+        {
+            return Result.Failure<OrganizationProfileResponse>(
+                new Error("organizations.forbidden", "Only active organization owners or staff may update organization profile metadata."));
+        }
+
+        try
+        {
+            organization.UpdateProfile(
+                request.AddressLine1,
+                request.City,
+                request.District,
+                request.PostalCode,
+                request.ContactPhone,
+                request.ContactEmail,
+                request.ServiceAreaDescription,
+                request.Latitude,
+                request.Longitude,
+                timeProvider.GetUtcNow());
+        }
+        catch (ArgumentException ex)
+        {
+            return Result.Failure<OrganizationProfileResponse>(
+                new Error("organizations.invalid_input", ex.Message));
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return Result.Success(MapProfile(organization));
+    }
+
+    public async Task<Result<OrganizationProfileResponse>> GetByIdAsync(
+        Guid organizationId,
+        Guid actorAccountId,
+        bool isAdministrator,
+        CancellationToken cancellationToken)
+    {
+        var organization = await dbContext.Organizations
+            .AsNoTracking()
+            .SingleOrDefaultAsync(o => o.Id == organizationId, cancellationToken);
+
+        if (organization is null)
+        {
+            return Result.Failure<OrganizationProfileResponse>(
+                new Error("organizations.not_found", "Organization was not found."));
+        }
+
+        if (!isAdministrator)
+        {
+            var isActiveMember = await dbContext.Memberships
+                .AsNoTracking()
+                .AnyAsync(
+                    m => m.OrganizationId == organizationId &&
+                         m.AccountId == actorAccountId &&
+                         m.Status == MembershipStatus.Active,
+                    cancellationToken);
+
+            if (!isActiveMember)
+            {
+                return Result.Failure<OrganizationProfileResponse>(
+                    new Error("organizations.forbidden", "You are not authorized to view this organization's private profile."));
+            }
+        }
+
+        return Result.Success(MapProfile(organization));
+    }
+
+    private static OrganizationProfileResponse MapProfile(Organization org) =>
+        new(
+            org.Id,
+            org.Name,
+            org.Type,
+            org.VerificationStatus,
+            org.RegistrationNumber,
+            org.AddressLine1,
+            org.City,
+            org.District,
+            org.PostalCode,
+            org.ContactPhone,
+            org.ContactEmail,
+            org.ServiceAreaDescription,
+            org.Latitude,
+            org.Longitude,
+            org.HasCompleteProfileMetadata,
+            org.UpdatedAtUtc);
 }

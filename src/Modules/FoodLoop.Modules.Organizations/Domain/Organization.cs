@@ -29,6 +29,24 @@ public sealed class Organization
 
     public string? SuspensionReason { get; private set; }
 
+    public string? AddressLine1 { get; private set; }
+
+    public string? City { get; private set; }
+
+    public string? District { get; private set; }
+
+    public string? PostalCode { get; private set; }
+
+    public string? ContactPhone { get; private set; }
+
+    public string? ContactEmail { get; private set; }
+
+    public string? ServiceAreaDescription { get; private set; }
+
+    public double? Latitude { get; private set; }
+
+    public double? Longitude { get; private set; }
+
     public Guid CreatedByAccountId { get; private set; }
 
     public DateTimeOffset CreatedAtUtc { get; private set; }
@@ -43,6 +61,73 @@ public sealed class Organization
 
     public bool IsEligibleForMarketplace =>
         VerificationStatus == OrganizationVerificationStatus.Verified;
+
+    public bool HasCompleteProfileMetadata =>
+        !string.IsNullOrWhiteSpace(AddressLine1) &&
+        !string.IsNullOrWhiteSpace(City) &&
+        !string.IsNullOrWhiteSpace(District) &&
+        !string.IsNullOrWhiteSpace(ContactPhone) &&
+        !string.IsNullOrWhiteSpace(ContactEmail) &&
+        !string.IsNullOrWhiteSpace(ServiceAreaDescription);
+
+    /// <summary>
+    /// Updates address, contact, and service area metadata after validating field lengths and coordinate bounds.
+    /// </summary>
+    public void UpdateProfile(
+        string addressLine1,
+        string city,
+        string district,
+        string? postalCode,
+        string contactPhone,
+        string contactEmail,
+        string serviceAreaDescription,
+        double? latitude,
+        double? longitude,
+        DateTimeOffset utcNow)
+    {
+        AddressLine1 = ValidateRequiredField(addressLine1, 200, nameof(addressLine1));
+        City = ValidateRequiredField(city, 100, nameof(city));
+        District = ValidateRequiredField(district, 100, nameof(district));
+        PostalCode = string.IsNullOrWhiteSpace(postalCode) ? null : ValidateRequiredField(postalCode, 20, nameof(postalCode));
+        ContactPhone = ValidateRequiredField(contactPhone, 40, nameof(contactPhone));
+        ContactEmail = ValidateRequiredField(contactEmail, 320, nameof(contactEmail));
+        ServiceAreaDescription = ValidateRequiredField(serviceAreaDescription, 500, nameof(serviceAreaDescription));
+
+        if (latitude.HasValue != longitude.HasValue)
+        {
+            throw new ArgumentException("Latitude and longitude must either both be provided or both be omitted.");
+        }
+
+        if (latitude.HasValue && (latitude.Value < -90d || latitude.Value > 90d || double.IsNaN(latitude.Value)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(latitude), "Latitude must be between -90 and 90.");
+        }
+
+        if (longitude.HasValue && (longitude.Value < -180d || longitude.Value > 180d || double.IsNaN(longitude.Value)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(longitude), "Longitude must be between -180 and 180.");
+        }
+
+        Latitude = latitude;
+        Longitude = longitude;
+        UpdatedAtUtc = utcNow;
+    }
+
+    private static string ValidateRequiredField(string value, int maxLength, string paramName)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new ArgumentException($"{paramName} is required.", paramName);
+        }
+
+        var trimmed = value.Trim();
+        if (trimmed.Length > maxLength)
+        {
+            throw new ArgumentException($"{paramName} cannot exceed {maxLength} characters.", paramName);
+        }
+
+        return trimmed;
+    }
 
     /// <summary>
     /// Creates a new organization in the initial Draft verification state after validating invariants.

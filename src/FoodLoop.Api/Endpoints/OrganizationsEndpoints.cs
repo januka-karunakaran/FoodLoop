@@ -2,6 +2,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using FluentValidation;
 using FoodLoop.Api.Conventions;
+using FoodLoop.Modules.Identity.Domain;
 using FoodLoop.Modules.Organizations.Application;
 using FoodLoop.Modules.Organizations.Domain;
 
@@ -63,7 +64,70 @@ public static class OrganizationsEndpoints
                 return Results.Ok(organizations);
             });
 
+        orgs.MapGet("/{organizationId:guid}", async (
+                Guid organizationId,
+                ClaimsPrincipal user,
+                IOrganizationService organizationService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var isAdmin = user.IsInRole(nameof(PlatformRole.Administrator));
+                var result = await organizationService.GetByIdAsync(organizationId, accountId, isAdmin, cancellationToken);
+                if (result.IsFailure)
+                {
+                    return MapOrganizationError(result.Error);
+                }
+
+                return Results.Ok(result.Value);
+            });
+
+        orgs.MapPut("/{organizationId:guid}/profile", async (
+                Guid organizationId,
+                UpdateOrganizationProfileRequest request,
+                ClaimsPrincipal user,
+                IOrganizationService organizationService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await organizationService.UpdateProfileAsync(organizationId, accountId, request, cancellationToken);
+                if (result.IsFailure)
+                {
+                    return MapOrganizationError(result.Error);
+                }
+
+                return Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<UpdateOrganizationProfileRequest>>();
+
         return v1;
+    }
+
+    private static IResult MapOrganizationError(FoodLoop.SharedKernel.Error error)
+    {
+        var statusCode = error.Code switch
+        {
+            "organizations.not_found" => StatusCodes.Status404NotFound,
+            "organizations.forbidden" => StatusCodes.Status403Forbidden,
+            "organizations.duplicate_name" or "organizations.conflict" => StatusCodes.Status409Conflict,
+            _ => StatusCodes.Status400BadRequest
+        };
+
+        return Results.Problem(
+            title: error.Message,
+            statusCode: statusCode,
+            type: $"https://httpstatuses.io/{statusCode}",
+            extensions: new Dictionary<string, object?>
+            {
+                ["code"] = error.Code
+            });
     }
 
     private static bool TryGetAccountId(ClaimsPrincipal user, out Guid accountId)
@@ -93,5 +157,27 @@ public sealed class CreateOrganizationRequestValidator : AbstractValidator<Creat
         RuleFor(x => x.RegistrationNumber)
             .MaximumLength(Organization.MaxRegistrationNumberLength)
             .When(x => !string.IsNullOrWhiteSpace(x.RegistrationNumber));
+    }
+}
+
+/// <summary>
+/// FluentValidation rules for <see cref="UpdateOrganizationProfileRequest"/>.
+/// </summary>
+public sealed class UpdateOrganizationProfileRequestValidator : AbstractValidator<UpdateOrganizationProfileRequest>
+{
+    public UpdateOrganizationProfileRequestValidator()
+    {
+        RuleFor(x => x.AddressLine1).NotEmpty().MaximumLength(200);
+        RuleFor(x => x.City).NotEmpty().MaximumLength(100);
+        RuleFor(x => x.District).NotEmpty().MaximumLength(100);
+        RuleFor(x => x.PostalCode).MaximumLength(20).When(x => !string.IsNullOrWhiteSpace(x.PostalCode));
+        RuleFor(x => x.ContactPhone).NotEmpty().MaximumLength(40);
+        RuleFor(x => x.ContactEmail).NotEmpty().EmailAddress().MaximumLength(320);
+        RuleFor(x => x.ServiceAreaDescription).NotEmpty().MaximumLength(500);
+        RuleFor(x => x.Latitude).InclusiveBetween(-90, 90).When(x => x.Latitude.HasValue);
+        RuleFor(x => x.Longitude).InclusiveBetween(-180, 180).When(x => x.Longitude.HasValue);
+        RuleFor(x => x)
+            .Must(x => x.Latitude.HasValue == x.Longitude.HasValue)
+            .WithMessage("Latitude and longitude must either both be provided or both be omitted.");
     }
 }
