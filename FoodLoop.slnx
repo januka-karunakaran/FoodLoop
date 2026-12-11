@@ -17,6 +17,7 @@
     <Project Path="src/Modules/FoodLoop.Modules.Safety/FoodLoop.Modules.Safety.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/FoodLoop.IntegrationTests/FoodLoop.IntegrationTests.csproj" />
     <Project Path="tests/FoodLoop.UnitTests/FoodLoop.UnitTests.csproj" />
   </Folder>
 </Solution>
