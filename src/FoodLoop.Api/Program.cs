@@ -18,6 +18,9 @@ using FoodLoop.Modules.Pickup;
 using FoodLoop.Modules.Reporting;
 using FoodLoop.Modules.Safety;
 using FoodLoop.SharedKernel;
+using System.IdentityModel.Tokens.Jwt;
+using FoodLoop.Modules.Identity.Application;
+using FoodLoop.Modules.Identity.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 
@@ -59,6 +62,31 @@ builder.Services
             ClockSkew = TimeSpan.FromSeconds(30),
             NameClaimType = "name",
             RoleClaimType = "role"
+        };
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var sub = context.Principal?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+                var sid = context.Principal?.FindFirst(JwtTokenService.SessionIdClaimType)?.Value;
+
+                if (!Guid.TryParse(sub, out var accountId) || !Guid.TryParse(sid, out var familyId))
+                {
+                    context.Fail("Missing required session claims.");
+                    return;
+                }
+
+                var sessionService = context.HttpContext.RequestServices.GetRequiredService<ITokenSessionService>();
+                var isActive = await sessionService.IsSessionActiveAsync(
+                    familyId,
+                    accountId,
+                    context.HttpContext.RequestAborted);
+
+                if (!isActive)
+                {
+                    context.Fail("Session has been revoked or expired.");
+                }
+            }
         };
     });
 
