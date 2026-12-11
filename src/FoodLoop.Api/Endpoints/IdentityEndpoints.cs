@@ -75,6 +75,36 @@ public static class IdentityEndpoints
             .AddEndpointFilter<ValidationFilter<ResendVerificationRequest>>()
             .AllowAnonymous();
 
+        auth.MapPost("/login", async (
+                LoginRequest request,
+                ILoginService loginService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await loginService.LoginAsync(request, cancellationToken);
+                if (result.IsFailure)
+                {
+                    var statusCode = result.Error.Code switch
+                    {
+                        "Identity.AccountLockedOut" => StatusCodes.Status423Locked,
+                        "Identity.AccountSuspended" or "Identity.EmailNotVerified" => StatusCodes.Status403Forbidden,
+                        _ => StatusCodes.Status401Unauthorized
+                    };
+
+                    return Results.Problem(
+                        title: result.Error.Message,
+                        statusCode: statusCode,
+                        type: $"https://httpstatuses.io/{statusCode}",
+                        extensions: new Dictionary<string, object?>
+                        {
+                            ["code"] = result.Error.Code
+                        });
+                }
+
+                return Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<LoginRequest>>()
+            .AllowAnonymous();
+
         return v1;
     }
 }
@@ -133,5 +163,17 @@ public sealed class ResendVerificationRequestValidator : AbstractValidator<Resen
     public ResendVerificationRequestValidator()
     {
         RuleFor(x => x.Email).NotEmpty().MaximumLength(320).EmailAddress();
+    }
+}
+
+/// <summary>
+/// Validates <see cref="LoginRequest"/> payloads.
+/// </summary>
+public sealed class LoginRequestValidator : AbstractValidator<LoginRequest>
+{
+    public LoginRequestValidator()
+    {
+        RuleFor(x => x.Email).NotEmpty().MaximumLength(320).EmailAddress();
+        RuleFor(x => x.Password).NotEmpty().MaximumLength(256);
     }
 }
