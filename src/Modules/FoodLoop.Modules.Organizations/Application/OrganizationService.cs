@@ -72,6 +72,14 @@ public sealed record OrganizationMemberResponse(
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset? RevokedAtUtc);
 
+public sealed record OrganizationAuditEventResponse(
+    Guid Id,
+    Guid OrganizationId,
+    OrganizationAuditEventType EventType,
+    Guid? ActorAccountId,
+    string Summary,
+    DateTimeOffset OccurredAtUtc);
+
 public interface IOrganizationService
 {
     Task<Result<OrganizationSummaryResponse>> CreateAsync(
@@ -139,6 +147,12 @@ public interface IOrganizationService
         Guid membershipId,
         Guid actorAccountId,
         CancellationToken cancellationToken);
+
+    Task<Result<IReadOnlyList<OrganizationAuditEventResponse>>> GetAuditEventsAsync(
+        Guid organizationId,
+        Guid actorAccountId,
+        bool isAdministrator,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -146,6 +160,7 @@ public interface IOrganizationService
 /// </summary>
 public sealed class OrganizationService(
     OrganizationsDbContext dbContext,
+    IOrganizationAuditLogger auditLogger,
     TimeProvider timeProvider) : IOrganizationService
 {
     public async Task<Result<OrganizationSummaryResponse>> CreateAsync(
@@ -199,6 +214,11 @@ public sealed class OrganizationService(
             await dbContext.SaveChangesAsync(cancellationToken);
 
             dbContext.Memberships.Add(membership);
+            auditLogger.Record(
+                organization.Id,
+                OrganizationAuditEventType.OrganizationCreated,
+                creatorAccountId,
+                $"Created {organization.Type} organization '{organization.Name}'.");
             await dbContext.SaveChangesAsync(cancellationToken);
 
             await transaction.CommitAsync(cancellationToken);
@@ -303,6 +323,11 @@ public sealed class OrganizationService(
                 new Error("organizations.invalid_input", ex.Message));
         }
 
+        auditLogger.Record(
+            organizationId,
+            OrganizationAuditEventType.ProfileUpdated,
+            actorAccountId,
+            $"Updated profile metadata for '{organization.City}, {organization.District}'.");
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return Result.Success(MapProfile(organization));
@@ -395,6 +420,11 @@ public sealed class OrganizationService(
                 new Error("organizations.incomplete_submission", ex.Message));
         }
 
+        auditLogger.Record(
+            organizationId,
+            OrganizationAuditEventType.VerificationSubmitted,
+            actorAccountId,
+            "Submitted organization for verification review.");
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return Result.Success(MapProfile(organization));
@@ -428,6 +458,8 @@ public sealed class OrganizationService(
         CancellationToken cancellationToken) =>
         ApplyVerificationTransitionAsync(
             organizationId,
+            OrganizationAuditEventType.VerificationApproved,
+            "Approved organization verification.",
             (org, now) => org.Approve(notes, now),
             cancellationToken);
 
@@ -437,6 +469,8 @@ public sealed class OrganizationService(
         CancellationToken cancellationToken) =>
         ApplyVerificationTransitionAsync(
             organizationId,
+            OrganizationAuditEventType.VerificationMoreInfoRequested,
+            "Requested additional verification evidence.",
             (org, now) => org.RequestMoreInfo(notes, now),
             cancellationToken);
 
@@ -446,6 +480,8 @@ public sealed class OrganizationService(
         CancellationToken cancellationToken) =>
         ApplyVerificationTransitionAsync(
             organizationId,
+            OrganizationAuditEventType.VerificationRejected,
+            "Rejected organization verification.",
             (org, now) => org.Reject(notes, now),
             cancellationToken);
 
@@ -455,6 +491,8 @@ public sealed class OrganizationService(
         CancellationToken cancellationToken) =>
         ApplyVerificationTransitionAsync(
             organizationId,
+            OrganizationAuditEventType.OrganizationSuspended,
+            "Suspended organization marketplace eligibility.",
             (org, now) => org.Suspend(reason, now),
             cancellationToken);
 
@@ -464,6 +502,8 @@ public sealed class OrganizationService(
         CancellationToken cancellationToken) =>
         ApplyVerificationTransitionAsync(
             organizationId,
+            OrganizationAuditEventType.OrganizationReinstated,
+            "Reinstated organization marketplace eligibility.",
             (org, now) => org.Reinstate(notes, now),
             cancellationToken);
 
@@ -566,6 +606,11 @@ public sealed class OrganizationService(
                 new Error("organizations.invalid_transition", ex.Message));
         }
 
+        auditLogger.Record(
+            organizationId,
+            OrganizationAuditEventType.MembershipRevoked,
+            actorAccountId,
+            $"Revoked {membership.Role} membership '{membership.Id}'.");
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return Result.Success(new OrganizationMemberResponse(
@@ -578,8 +623,60 @@ public sealed class OrganizationService(
             membership.RevokedAtUtc));
     }
 
+    public async Task<Result<IReadOnlyList<OrganizationAuditEventResponse>>> GetAuditEventsAsync(
+        Guid organizationId,
+        Guid actorAccountId,
+        bool isAdministrator,
+        CancellationToken cancellationToken)
+    {
+        var orgExists = await dbContext.Organizations
+            .AsNoTracking()
+            .AnyAsync(o => o.Id == organizationId, cancellationToken);
+
+        if (!orgExists)
+        {
+            return Result.Failure<IReadOnlyList<OrganizationAuditEventResponse>>(
+                new Error("organizations.not_found", "Organization was not found."));
+        }
+
+        if (!isAdministrator)
+        {
+            var isOwner = await dbContext.Memberships
+                .AsNoTracking()
+                .AnyAsync(
+                    m => m.OrganizationId == organizationId &&
+                         m.AccountId == actorAccountId &&
+                         m.Status == MembershipStatus.Active &&
+                         m.Role == OrganizationRole.Owner,
+                    cancellationToken);
+
+            if (!isOwner)
+            {
+                return Result.Failure<IReadOnlyList<OrganizationAuditEventResponse>>(
+                    new Error("organizations.forbidden", "Only active organization owners or administrators may view audit events."));
+            }
+        }
+
+        var events = await dbContext.AuditEvents
+            .AsNoTracking()
+            .Where(e => e.OrganizationId == organizationId)
+            .OrderBy(e => e.OccurredAtUtc)
+            .Select(e => new OrganizationAuditEventResponse(
+                e.Id,
+                e.OrganizationId,
+                e.EventType,
+                e.ActorAccountId,
+                e.Summary,
+                e.OccurredAtUtc))
+            .ToListAsync(cancellationToken);
+
+        return Result.Success<IReadOnlyList<OrganizationAuditEventResponse>>(events);
+    }
+
     private async Task<Result<OrganizationProfileResponse>> ApplyVerificationTransitionAsync(
         Guid organizationId,
+        OrganizationAuditEventType auditEventType,
+        string auditSummary,
         Action<Organization, DateTimeOffset> transition,
         CancellationToken cancellationToken)
     {
@@ -607,6 +704,7 @@ public sealed class OrganizationService(
                 new Error("organizations.invalid_input", ex.Message));
         }
 
+        auditLogger.Record(organizationId, auditEventType, null, auditSummary);
         await dbContext.SaveChangesAsync(cancellationToken);
         return Result.Success(MapProfile(organization));
     }

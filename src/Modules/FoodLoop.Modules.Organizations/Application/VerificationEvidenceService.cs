@@ -51,6 +51,7 @@ public interface IVerificationEvidenceService
 public sealed class VerificationEvidenceService(
     OrganizationsDbContext dbContext,
     IPrivateEvidenceStorage storage,
+    IOrganizationAuditLogger auditLogger,
     TimeProvider timeProvider) : IVerificationEvidenceService
 {
     public async Task<Result<VerificationEvidenceResponse>> UploadAsync(
@@ -126,6 +127,11 @@ public sealed class VerificationEvidenceService(
             timeProvider.GetUtcNow());
 
         dbContext.VerificationEvidences.Add(evidence);
+        auditLogger.Record(
+            organizationId,
+            OrganizationAuditEventType.EvidenceUploaded,
+            actorAccountId,
+            $"Uploaded verification evidence '{evidence.Id}' ({evidence.ContentType}, {evidence.FileSizeBytes} bytes).");
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return Result.Success(MapResponse(evidence));
