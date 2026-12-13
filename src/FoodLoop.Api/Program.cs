@@ -50,6 +50,10 @@ builder.Services.AddOrganizationsModule(
     databaseOptions.CommandTimeoutSeconds);
 builder.Services.AddOptions<FoodLoop.Modules.Organizations.Infrastructure.OrganizationsStorageOptions>()
     .BindConfiguration(FoodLoop.Modules.Organizations.Infrastructure.OrganizationsStorageOptions.SectionName);
+builder.Services.AddOffersModule(
+    databaseOptions.ConnectionString,
+    databaseOptions.MaxPoolSize,
+    databaseOptions.CommandTimeoutSeconds);
 
 var jwtOptions = builder.Configuration
     .GetSection(JwtOptions.SectionName)
@@ -221,6 +225,7 @@ var v1 = app.MapGroup("/api/v{version:apiVersion}")
 
 v1.MapIdentityEndpoints();
 v1.MapOrganizationsEndpoints();
+v1.MapOffersEndpoints();
 
 v1.MapGet("/system/info", () => Results.Ok(Result.Success(new
 {
