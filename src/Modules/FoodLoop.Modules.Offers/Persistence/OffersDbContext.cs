@@ -14,6 +14,8 @@ public sealed class OffersDbContext(DbContextOptions<OffersDbContext> options) :
 
     public DbSet<MeasurementUnitDefinition> MeasurementUnits => Set<MeasurementUnitDefinition>();
 
+    public DbSet<FoodOffer> FoodOffers => Set<FoodOffer>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -43,6 +45,39 @@ public sealed class OffersDbContext(DbContextOptions<OffersDbContext> options) :
 
             entity.HasIndex(e => e.Code).IsUnique().HasDatabaseName("ix_measurement_units_code");
             entity.HasData(FoodCategoryUnitCatalog.Units);
+        });
+
+        modelBuilder.Entity<FoodOffer>(entity =>
+        {
+            entity.ToTable("food_offers", Schema, table =>
+            {
+                table.HasCheckConstraint("ck_food_offers_total_qty_positive", "\"TotalQuantity\" > 0");
+                table.HasCheckConstraint("ck_food_offers_reserved_nonnegative", "\"ReservedQuantity\" >= 0");
+                table.HasCheckConstraint("ck_food_offers_collected_nonnegative", "\"CollectedQuantity\" >= 0");
+                table.HasCheckConstraint("ck_food_offers_no_overallocation", "\"ReservedQuantity\" + \"CollectedQuantity\" <= \"TotalQuantity\"");
+            });
+
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.DonorOrganizationId).IsRequired();
+            entity.Property(e => e.CreatedByAccountId).IsRequired();
+            entity.Property(e => e.Title).HasMaxLength(FoodOffer.MaxTitleLength).IsRequired();
+            entity.Property(e => e.Description).HasMaxLength(FoodOffer.MaxDescriptionLength).IsRequired();
+
+            entity.Property(e => e.Category).HasConversion<string>().HasMaxLength(64).IsRequired();
+            entity.Property(e => e.Unit).HasConversion<string>().HasMaxLength(64).IsRequired();
+            entity.Property(e => e.Status).HasConversion<string>().HasMaxLength(64).IsRequired();
+
+            entity.Property(e => e.TotalQuantity).HasPrecision(18, FoodOffer.QuantityScale).IsRequired();
+            entity.Property(e => e.ReservedQuantity).HasPrecision(18, FoodOffer.QuantityScale).IsRequired();
+            entity.Property(e => e.CollectedQuantity).HasPrecision(18, FoodOffer.QuantityScale).IsRequired();
+            entity.Ignore(e => e.AvailableQuantity);
+
+            entity.Property(e => e.ConcurrencyVersion).IsConcurrencyToken().IsRequired();
+            entity.Property(e => e.CreatedAtUtc).IsRequired();
+            entity.Property(e => e.UpdatedAtUtc).IsRequired();
+
+            entity.HasIndex(e => new { e.DonorOrganizationId, e.Status })
+                .HasDatabaseName("ix_food_offers_donor_status");
         });
     }
 }
