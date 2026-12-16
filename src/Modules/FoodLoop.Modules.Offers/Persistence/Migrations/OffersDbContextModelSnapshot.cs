@@ -138,6 +138,33 @@ namespace FoodLoop.Modules.Offers.Persistence.Migrations
                     b.Property<Guid>("DonorOrganizationId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PickupAddress")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("PickupCity")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("PickupDistrict")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<double?>("PickupLatitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("PickupLongitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTimeOffset?>("PickupWindowEndUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("PickupWindowStartUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<decimal>("ReservedQuantity")
                         .HasPrecision(18, 3)
                         .HasColumnType("numeric(18,3)");

@@ -48,6 +48,23 @@ public static class OffersEndpoints
             })
             .AddEndpointFilter<ValidationFilter<CreateDraftOfferRequest>>();
 
+        offers.MapPut("/{offerId:guid}/pickup", async (
+                Guid offerId,
+                UpdateOfferPickupRequest request,
+                ClaimsPrincipal user,
+                IOfferService offerService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await offerService.UpdatePickupAsync(offerId, accountId, request, cancellationToken);
+                return result.IsFailure ? MapOfferError(result.Error) : Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<UpdateOfferPickupRequest>>();
+
         return v1;
     }
 
@@ -112,5 +129,34 @@ public sealed class CreateDraftOfferRequestValidator : AbstractValidator<CreateD
         RuleFor(x => x)
             .Must(x => FoodCategoryUnitCatalog.IsCompatible(x.Category, x.Unit))
             .WithMessage("Measurement unit is not compatible with the selected food category.");
+    }
+}
+
+/// <summary>
+/// FluentValidation rules for <see cref="UpdateOfferPickupRequest"/>.
+/// </summary>
+public sealed class UpdateOfferPickupRequestValidator : AbstractValidator<UpdateOfferPickupRequest>
+{
+    public UpdateOfferPickupRequestValidator()
+    {
+        RuleFor(x => x.PickupWindowEndUtc)
+            .GreaterThan(x => x.PickupWindowStartUtc)
+            .WithMessage("Pickup window end must be strictly after pickup window start.");
+
+        RuleFor(x => x.ExpiresAtUtc)
+            .GreaterThanOrEqualTo(x => x.PickupWindowEndUtc)
+            .WithMessage("Offer expiry cannot be earlier than pickup window end.");
+
+        RuleFor(x => x.PickupAddress).NotEmpty().MaximumLength(300);
+        RuleFor(x => x.PickupCity).NotEmpty().MaximumLength(100);
+        RuleFor(x => x.PickupDistrict).NotEmpty().MaximumLength(100);
+
+        RuleFor(x => x.PickupLatitude)
+            .Must(lat => double.IsFinite(lat) && lat >= -90d && lat <= 90d)
+            .WithMessage("Latitude must be between -90 and 90.");
+
+        RuleFor(x => x.PickupLongitude)
+            .Must(lng => double.IsFinite(lng) && lng >= -180d && lng <= 180d)
+            .WithMessage("Longitude must be between -180 and 180.");
     }
 }

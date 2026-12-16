@@ -72,6 +72,16 @@ public sealed class OffersDbContext(DbContextOptions<OffersDbContext> options) :
             entity.Property(e => e.CollectedQuantity).HasPrecision(18, FoodOffer.QuantityScale).IsRequired();
             entity.Ignore(e => e.AvailableQuantity);
 
+            entity.Property(e => e.PickupWindowStartUtc);
+            entity.Property(e => e.PickupWindowEndUtc);
+            entity.Property(e => e.ExpiresAtUtc);
+            entity.Property(e => e.PickupAddress).HasMaxLength(300);
+            entity.Property(e => e.PickupCity).HasMaxLength(100);
+            entity.Property(e => e.PickupDistrict).HasMaxLength(100);
+            entity.Property(e => e.PickupLatitude);
+            entity.Property(e => e.PickupLongitude);
+            entity.Ignore(e => e.HasValidPickupLocationAndWindow);
+
             entity.Property(e => e.ConcurrencyVersion).IsConcurrencyToken().IsRequired();
             entity.Property(e => e.CreatedAtUtc).IsRequired();
             entity.Property(e => e.UpdatedAtUtc).IsRequired();
