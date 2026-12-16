@@ -94,6 +94,8 @@ public sealed class OffersDbContext(DbContextOptions<OffersDbContext> options) :
             entity.Property(e => e.CreatedAtUtc).IsRequired();
             entity.Property(e => e.UpdatedAtUtc).IsRequired();
             entity.Property(e => e.PublishedAtUtc);
+            entity.Property(e => e.CancellationReason).HasMaxLength(500);
+            entity.Property(e => e.CancelledAtUtc);
 
             entity.HasIndex(e => new { e.DonorOrganizationId, e.Status })
                 .HasDatabaseName("ix_food_offers_donor_status");
