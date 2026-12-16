@@ -1,6 +1,7 @@
 using FoodLoop.Modules.Organizations.Application;
 using FoodLoop.Modules.Organizations.Infrastructure;
 using FoodLoop.Modules.Organizations.Persistence;
+using FoodLoop.SharedKernel.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -46,6 +47,7 @@ public static class DependencyInjection
         services.TryAddSingleton<IOrganizationInvitationSender, LoggingOrganizationInvitationSender>();
         services.AddScoped<IOrganizationInvitationService, OrganizationInvitationService>();
         services.AddScoped<IOrganizationPermissionResolver, OrganizationPermissionResolver>();
+        services.AddScoped<IDonorOrganizationGuard, DonorOrganizationGuard>();
 
         return services;
     }

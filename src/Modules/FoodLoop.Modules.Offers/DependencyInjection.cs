@@ -37,6 +37,7 @@ public static class DependencyInjection
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IOfferReferenceDataService, OfferReferenceDataService>();
+        services.AddScoped<IOfferService, OfferService>();
 
         return services;
     }
