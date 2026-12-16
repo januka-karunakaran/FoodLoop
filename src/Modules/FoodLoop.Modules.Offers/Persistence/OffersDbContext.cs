@@ -16,6 +16,31 @@ public sealed class OffersDbContext(DbContextOptions<OffersDbContext> options) :
 
     public DbSet<FoodOffer> FoodOffers => Set<FoodOffer>();
 
+    public DbSet<OfferAuditRecord> OfferAuditRecords => Set<OfferAuditRecord>();
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        EnsureAuditRecordsAreAppendOnly();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        EnsureAuditRecordsAreAppendOnly();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private void EnsureAuditRecordsAreAppendOnly()
+    {
+        var mutated = ChangeTracker.Entries<OfferAuditRecord>()
+            .Any(e => e.State is EntityState.Modified or EntityState.Deleted);
+
+        if (mutated)
+        {
+            throw new InvalidOperationException("Offer audit records are append-only and cannot be modified or deleted.");
+        }
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -99,6 +124,35 @@ public sealed class OffersDbContext(DbContextOptions<OffersDbContext> options) :
 
             entity.HasIndex(e => new { e.DonorOrganizationId, e.Status })
                 .HasDatabaseName("ix_food_offers_donor_status");
+        });
+
+        modelBuilder.Entity<OfferAuditRecord>(entity =>
+        {
+            entity.ToTable("offer_audit_records", Schema);
+            entity.HasKey(e => e.Id);
+
+            entity.Property(e => e.OfferId).IsRequired();
+            entity.Property(e => e.DonorOrganizationId).IsRequired();
+            entity.Property(e => e.ActorAccountId);
+            entity.Property(e => e.EventType).HasConversion<string>().HasMaxLength(64).IsRequired();
+            entity.Property(e => e.PreviousStatus).HasConversion<string>().HasMaxLength(64);
+            entity.Property(e => e.NewStatus).HasConversion<string>().HasMaxLength(64).IsRequired();
+
+            entity.Property(e => e.PreviousTotalQuantity).HasPrecision(18, FoodOffer.QuantityScale);
+            entity.Property(e => e.NewTotalQuantity).HasPrecision(18, FoodOffer.QuantityScale).IsRequired();
+            entity.Property(e => e.PreviousReservedQuantity).HasPrecision(18, FoodOffer.QuantityScale);
+            entity.Property(e => e.NewReservedQuantity).HasPrecision(18, FoodOffer.QuantityScale).IsRequired();
+
+            entity.Property(e => e.Summary).HasMaxLength(OfferAuditRecord.MaxSummaryLength).IsRequired();
+            entity.Property(e => e.OccurredAtUtc).IsRequired();
+
+            entity.HasOne<FoodOffer>()
+                .WithMany()
+                .HasForeignKey(e => e.OfferId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(e => new { e.OfferId, e.OccurredAtUtc })
+                .HasDatabaseName("ix_offer_audit_records_offer_occurred");
         });
     }
 }

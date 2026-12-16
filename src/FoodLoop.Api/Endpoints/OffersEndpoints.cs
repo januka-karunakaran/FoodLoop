@@ -165,6 +165,22 @@ public static class OffersEndpoints
                 return result.IsFailure ? MapOfferError(result.Error) : Results.Ok(result.Value);
             });
 
+        offers.MapGet("/{offerId:guid}/audit-records", async (
+                Guid offerId,
+                ClaimsPrincipal user,
+                IOfferService offerService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var isAdmin = user.IsInRole(nameof(PlatformRole.Administrator));
+                var result = await offerService.GetAuditHistoryAsync(offerId, accountId, isAdmin, cancellationToken);
+                return result.IsFailure ? MapOfferError(result.Error) : Results.Ok(result.Value);
+            });
+
         offers.MapGet("/donor/{donorOrganizationId:guid}", async (
                 Guid donorOrganizationId,
                 FoodOfferStatus? status,

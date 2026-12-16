@@ -65,6 +65,21 @@ public sealed record PagedOffersResult<T>(
     int TotalCount,
     int TotalPages);
 
+public sealed record OfferAuditRecordResponse(
+    Guid Id,
+    Guid OfferId,
+    Guid DonorOrganizationId,
+    Guid? ActorAccountId,
+    OfferAuditEventType EventType,
+    FoodOfferStatus? PreviousStatus,
+    FoodOfferStatus NewStatus,
+    decimal? PreviousTotalQuantity,
+    decimal NewTotalQuantity,
+    decimal? PreviousReservedQuantity,
+    decimal NewReservedQuantity,
+    string Summary,
+    DateTimeOffset OccurredAtUtc);
+
 public sealed record FoodOfferResponse(
     Guid Id,
     Guid DonorOrganizationId,
@@ -156,6 +171,12 @@ public interface IOfferService
         int page,
         int pageSize,
         CancellationToken cancellationToken);
+
+    Task<Result<IReadOnlyList<OfferAuditRecordResponse>>> GetAuditHistoryAsync(
+        Guid offerId,
+        Guid actorAccountId,
+        bool isAdministrator,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -165,6 +186,7 @@ public sealed class OfferService(
     OffersDbContext dbContext,
     IDonorOrganizationGuard donorGuard,
     IOfferSafetyPolicy safetyPolicy,
+    IOfferAuditLogger auditLogger,
     TimeProvider timeProvider) : IOfferService
 {
     public async Task<Result<FoodOfferResponse>> CreateDraftAsync(
@@ -215,6 +237,14 @@ public sealed class OfferService(
         }
 
         dbContext.FoodOffers.Add(offer);
+        auditLogger.Record(
+            offer,
+            actorAccountId,
+            OfferAuditEventType.DraftCreated,
+            previousStatus: null,
+            previousTotalQuantity: null,
+            previousReservedQuantity: null,
+            $"Created draft offer '{offer.Title}' ({offer.TotalQuantity} {offer.Unit}).");
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return Result.Success(MapResponse(offer));
@@ -272,6 +302,14 @@ public sealed class OfferService(
                 new Error("offers.invalid_input", ex.Message));
         }
 
+        auditLogger.Record(
+            offer,
+            actorAccountId,
+            OfferAuditEventType.PickupUpdated,
+            offer.Status,
+            offer.TotalQuantity,
+            offer.ReservedQuantity,
+            $"Updated pickup window and location ({offer.PickupCity}, {offer.PickupDistrict}).");
         await dbContext.SaveChangesAsync(cancellationToken);
         return Result.Success(MapResponse(offer));
     }
@@ -304,6 +342,7 @@ public sealed class OfferService(
                 new Error("offers.forbidden", access.FailureReason ?? "You do not have permission to update this offer."));
         }
 
+        var prevQty = offer.TotalQuantity;
         try
         {
             offer.UpdateDraftDetails(
@@ -325,6 +364,14 @@ public sealed class OfferService(
                 new Error("offers.invalid_input", ex.Message));
         }
 
+        auditLogger.Record(
+            offer,
+            actorAccountId,
+            OfferAuditEventType.DraftUpdated,
+            offer.Status,
+            prevQty,
+            offer.ReservedQuantity,
+            $"Updated draft offer '{offer.Title}'.");
         await dbContext.SaveChangesAsync(cancellationToken);
         return Result.Success(MapResponse(offer));
     }
@@ -379,6 +426,14 @@ public sealed class OfferService(
                 new Error("offers.invalid_input", ex.Message));
         }
 
+        auditLogger.Record(
+            offer,
+            actorAccountId,
+            OfferAuditEventType.SafetyUpdated,
+            offer.Status,
+            offer.TotalQuantity,
+            offer.ReservedQuantity,
+            $"Updated donor safety declaration ({offer.StorageCondition}).");
         await dbContext.SaveChangesAsync(cancellationToken);
         return Result.Success(MapResponse(offer));
     }
@@ -444,6 +499,7 @@ public sealed class OfferService(
                     safetyResult.FailureReason ?? "Offer does not satisfy mandatory food safety policy."));
         }
 
+        var prevStatus = offer.Status;
         try
         {
             offer.PublishForMarketplace(now);
@@ -454,6 +510,14 @@ public sealed class OfferService(
                 new Error("offers.incomplete_for_publish", ex.Message));
         }
 
+        auditLogger.Record(
+            offer,
+            actorAccountId,
+            OfferAuditEventType.Published,
+            prevStatus,
+            offer.TotalQuantity,
+            offer.ReservedQuantity,
+            "Published food offer to marketplace.");
         await dbContext.SaveChangesAsync(cancellationToken);
         return Result.Success(MapResponse(offer));
     }
@@ -486,6 +550,8 @@ public sealed class OfferService(
                 new Error("offers.forbidden", access.FailureReason ?? "You do not have permission to adjust this offer's quantity."));
         }
 
+        var prevStatus = offer.Status;
+        var prevQty = offer.TotalQuantity;
         try
         {
             offer.AdjustTotalQuantity(request.NewTotalQuantity, timeProvider.GetUtcNow());
@@ -501,6 +567,14 @@ public sealed class OfferService(
                 new Error("offers.invalid_input", ex.Message));
         }
 
+        auditLogger.Record(
+            offer,
+            actorAccountId,
+            OfferAuditEventType.QuantityAdjusted,
+            prevStatus,
+            prevQty,
+            offer.ReservedQuantity,
+            $"Adjusted total quantity from {prevQty} to {offer.TotalQuantity}.");
         await dbContext.SaveChangesAsync(cancellationToken);
         return Result.Success(MapResponse(offer));
     }
@@ -533,6 +607,7 @@ public sealed class OfferService(
                 new Error("offers.forbidden", access.FailureReason ?? "You do not have permission to cancel this offer."));
         }
 
+        var prevStatus = offer.Status;
         try
         {
             offer.CancelWithReason(request.Reason, timeProvider.GetUtcNow());
@@ -548,8 +623,71 @@ public sealed class OfferService(
                 new Error("offers.invalid_input", ex.Message));
         }
 
+        auditLogger.Record(
+            offer,
+            actorAccountId,
+            OfferAuditEventType.Cancelled,
+            prevStatus,
+            offer.TotalQuantity,
+            offer.ReservedQuantity,
+            $"Cancelled offer: {offer.CancellationReason}");
         await dbContext.SaveChangesAsync(cancellationToken);
         return Result.Success(MapResponse(offer));
+    }
+
+    public async Task<Result<IReadOnlyList<OfferAuditRecordResponse>>> GetAuditHistoryAsync(
+        Guid offerId,
+        Guid actorAccountId,
+        bool isAdministrator,
+        CancellationToken cancellationToken)
+    {
+        var offer = await dbContext.FoodOffers
+            .AsNoTracking()
+            .Select(o => new { o.Id, o.DonorOrganizationId })
+            .SingleOrDefaultAsync(o => o.Id == offerId, cancellationToken);
+
+        if (offer is null)
+        {
+            return Result.Failure<IReadOnlyList<OfferAuditRecordResponse>>(
+                new Error("offers.not_found", "Food offer was not found."));
+        }
+
+        if (!isAdministrator)
+        {
+            var access = await donorGuard.CheckDraftAccessAsync(
+                offer.DonorOrganizationId,
+                actorAccountId,
+                cancellationToken);
+
+            if (access.Status != DonorOfferAccessStatus.Allowed)
+            {
+                return Result.Failure<IReadOnlyList<OfferAuditRecordResponse>>(
+                    new Error("offers.forbidden", access.FailureReason ?? "You are not authorized to view audit records for this offer."));
+            }
+        }
+
+        var records = await dbContext.OfferAuditRecords
+            .AsNoTracking()
+            .Where(r => r.OfferId == offerId)
+            .OrderBy(r => r.OccurredAtUtc)
+            .ThenBy(r => r.Id)
+            .Select(r => new OfferAuditRecordResponse(
+                r.Id,
+                r.OfferId,
+                r.DonorOrganizationId,
+                r.ActorAccountId,
+                r.EventType,
+                r.PreviousStatus,
+                r.NewStatus,
+                r.PreviousTotalQuantity,
+                r.NewTotalQuantity,
+                r.PreviousReservedQuantity,
+                r.NewReservedQuantity,
+                r.Summary,
+                r.OccurredAtUtc))
+            .ToListAsync(cancellationToken);
+
+        return Result.Success<IReadOnlyList<OfferAuditRecordResponse>>(records);
     }
 
     public async Task<Result<FoodOfferResponse>> GetByIdAsync(
