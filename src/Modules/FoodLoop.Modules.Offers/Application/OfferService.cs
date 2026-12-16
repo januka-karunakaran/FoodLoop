@@ -39,6 +39,28 @@ public sealed record UpdateOfferSafetyDetailsRequest(
     DateTimeOffset BestBeforeUtc,
     bool DonorSafetyAttestationConfirmed);
 
+public sealed record DonorOfferListItem(
+    Guid Id,
+    Guid DonorOrganizationId,
+    string Title,
+    FoodCategory Category,
+    MeasurementUnit Unit,
+    FoodOfferStatus Status,
+    decimal TotalQuantity,
+    decimal ReservedQuantity,
+    decimal AvailableQuantity,
+    DateTimeOffset? PickupWindowStartUtc,
+    DateTimeOffset? PickupWindowEndUtc,
+    DateTimeOffset? ExpiresAtUtc,
+    DateTimeOffset UpdatedAtUtc);
+
+public sealed record PagedOffersResult<T>(
+    IReadOnlyList<T> Items,
+    int Page,
+    int PageSize,
+    int TotalCount,
+    int TotalPages);
+
 public sealed record FoodOfferResponse(
     Guid Id,
     Guid DonorOrganizationId,
@@ -95,6 +117,20 @@ public interface IOfferService
         Guid offerId,
         Guid actorAccountId,
         UpdateOfferSafetyDetailsRequest request,
+        CancellationToken cancellationToken);
+
+    Task<Result<FoodOfferResponse>> GetByIdAsync(
+        Guid offerId,
+        Guid actorAccountId,
+        bool isAdministrator,
+        CancellationToken cancellationToken);
+
+    Task<Result<PagedOffersResult<DonorOfferListItem>>> ListByDonorOrganizationAsync(
+        Guid donorOrganizationId,
+        Guid actorAccountId,
+        FoodOfferStatus? statusFilter,
+        int page,
+        int pageSize,
         CancellationToken cancellationToken);
 }
 
@@ -320,6 +356,115 @@ public sealed class OfferService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
         return Result.Success(MapResponse(offer));
+    }
+
+    public async Task<Result<FoodOfferResponse>> GetByIdAsync(
+        Guid offerId,
+        Guid actorAccountId,
+        bool isAdministrator,
+        CancellationToken cancellationToken)
+    {
+        var offer = await dbContext.FoodOffers
+            .AsNoTracking()
+            .SingleOrDefaultAsync(o => o.Id == offerId, cancellationToken);
+
+        if (offer is null)
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error("offers.not_found", "Food offer was not found."));
+        }
+
+        if (!isAdministrator)
+        {
+            var access = await donorGuard.CheckDraftAccessAsync(
+                offer.DonorOrganizationId,
+                actorAccountId,
+                cancellationToken);
+
+            if (access.Status != DonorOfferAccessStatus.Allowed)
+            {
+                return Result.Failure<FoodOfferResponse>(
+                    new Error("offers.forbidden", access.FailureReason ?? "You are not authorized to view this food offer."));
+            }
+        }
+
+        return Result.Success(MapResponse(offer));
+    }
+
+    public async Task<Result<PagedOffersResult<DonorOfferListItem>>> ListByDonorOrganizationAsync(
+        Guid donorOrganizationId,
+        Guid actorAccountId,
+        FoodOfferStatus? statusFilter,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        if (page < 1)
+        {
+            return Result.Failure<PagedOffersResult<DonorOfferListItem>>(
+                new Error("offers.invalid_pagination", "Page must be at least 1."));
+        }
+
+        if (pageSize < 1 || pageSize > 50)
+        {
+            return Result.Failure<PagedOffersResult<DonorOfferListItem>>(
+                new Error("offers.invalid_pagination", "PageSize must be between 1 and 50."));
+        }
+
+        var access = await donorGuard.CheckDraftAccessAsync(
+            donorOrganizationId,
+            actorAccountId,
+            cancellationToken);
+
+        if (access.Status != DonorOfferAccessStatus.Allowed)
+        {
+            var code = access.Status == DonorOfferAccessStatus.OrganizationNotFound
+                ? "offers.organization_not_found"
+                : "offers.forbidden";
+
+            return Result.Failure<PagedOffersResult<DonorOfferListItem>>(
+                new Error(code, access.FailureReason ?? "You are not authorized to list offers for this organization."));
+        }
+
+        var query = dbContext.FoodOffers
+            .AsNoTracking()
+            .Where(o => o.DonorOrganizationId == donorOrganizationId);
+
+        if (statusFilter.HasValue)
+        {
+            query = query.Where(o => o.Status == statusFilter.Value);
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        var totalPages = totalCount == 0 ? 0 : (int)Math.Ceiling(totalCount / (double)pageSize);
+
+        var items = await query
+            .OrderByDescending(o => o.UpdatedAtUtc)
+            .ThenByDescending(o => o.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(o => new DonorOfferListItem(
+                o.Id,
+                o.DonorOrganizationId,
+                o.Title,
+                o.Category,
+                o.Unit,
+                o.Status,
+                o.TotalQuantity,
+                o.ReservedQuantity,
+                o.TotalQuantity - o.ReservedQuantity - o.CollectedQuantity,
+                o.PickupWindowStartUtc,
+                o.PickupWindowEndUtc,
+                o.ExpiresAtUtc,
+                o.UpdatedAtUtc))
+            .ToListAsync(cancellationToken);
+
+        return Result.Success(new PagedOffersResult<DonorOfferListItem>(
+            items,
+            page,
+            pageSize,
+            totalCount,
+            totalPages));
     }
 
     internal static FoodOfferResponse MapResponse(FoodOffer offer) =>

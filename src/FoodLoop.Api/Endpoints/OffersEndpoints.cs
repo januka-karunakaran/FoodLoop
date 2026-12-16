@@ -2,6 +2,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using FluentValidation;
 using FoodLoop.Api.Conventions;
+using FoodLoop.Modules.Identity.Domain;
 using FoodLoop.Modules.Offers.Application;
 using FoodLoop.Modules.Offers.Domain;
 using FoodLoop.SharedKernel;
@@ -98,6 +99,47 @@ public static class OffersEndpoints
                 return result.IsFailure ? MapOfferError(result.Error) : Results.Ok(result.Value);
             })
             .AddEndpointFilter<ValidationFilter<UpdateOfferSafetyDetailsRequest>>();
+
+        offers.MapGet("/{offerId:guid}", async (
+                Guid offerId,
+                ClaimsPrincipal user,
+                IOfferService offerService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var isAdmin = user.IsInRole(nameof(PlatformRole.Administrator));
+                var result = await offerService.GetByIdAsync(offerId, accountId, isAdmin, cancellationToken);
+                return result.IsFailure ? MapOfferError(result.Error) : Results.Ok(result.Value);
+            });
+
+        offers.MapGet("/donor/{donorOrganizationId:guid}", async (
+                Guid donorOrganizationId,
+                FoodOfferStatus? status,
+                int? page,
+                int? pageSize,
+                ClaimsPrincipal user,
+                IOfferService offerService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await offerService.ListByDonorOrganizationAsync(
+                    donorOrganizationId,
+                    accountId,
+                    status,
+                    page ?? 1,
+                    pageSize ?? 20,
+                    cancellationToken);
+
+                return result.IsFailure ? MapOfferError(result.Error) : Results.Ok(result.Value);
+            });
 
         return v1;
     }
