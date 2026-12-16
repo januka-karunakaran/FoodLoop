@@ -38,6 +38,32 @@ public sealed class FoodOffer
 
     public decimal AvailableQuantity => TotalQuantity - ReservedQuantity - CollectedQuantity;
 
+    public DateTimeOffset? PickupWindowStartUtc { get; private set; }
+
+    public DateTimeOffset? PickupWindowEndUtc { get; private set; }
+
+    public DateTimeOffset? ExpiresAtUtc { get; private set; }
+
+    public string? PickupAddress { get; private set; }
+
+    public string? PickupCity { get; private set; }
+
+    public string? PickupDistrict { get; private set; }
+
+    public double? PickupLatitude { get; private set; }
+
+    public double? PickupLongitude { get; private set; }
+
+    public bool HasValidPickupLocationAndWindow =>
+        PickupWindowStartUtc.HasValue &&
+        PickupWindowEndUtc.HasValue &&
+        ExpiresAtUtc.HasValue &&
+        !string.IsNullOrWhiteSpace(PickupAddress) &&
+        !string.IsNullOrWhiteSpace(PickupCity) &&
+        !string.IsNullOrWhiteSpace(PickupDistrict) &&
+        PickupLatitude.HasValue &&
+        PickupLongitude.HasValue;
+
     public int ConcurrencyVersion { get; private set; }
 
     public DateTimeOffset CreatedAtUtc { get; private set; }
@@ -150,6 +176,75 @@ public sealed class FoodOffer
     public void RemoveByModeration(DateTimeOffset utcNow) => TransitionTo(FoodOfferStatus.RemovedByModeration, utcNow);
 
     public void Complete(DateTimeOffset utcNow) => TransitionTo(FoodOfferStatus.Completed, utcNow);
+
+    public void SetPickupWindowAndLocation(
+        DateTimeOffset pickupWindowStartUtc,
+        DateTimeOffset pickupWindowEndUtc,
+        DateTimeOffset expiresAtUtc,
+        string pickupAddress,
+        string pickupCity,
+        string pickupDistrict,
+        double pickupLatitude,
+        double pickupLongitude,
+        DateTimeOffset utcNow)
+    {
+        if (Status != FoodOfferStatus.Draft)
+        {
+            throw new InvalidOperationException(
+                $"Pickup window and location can only be edited in Draft status, not '{Status}'.");
+        }
+
+        if (pickupWindowEndUtc <= pickupWindowStartUtc)
+        {
+            throw new ArgumentException("Pickup window end must be strictly after pickup window start.", nameof(pickupWindowEndUtc));
+        }
+
+        if (pickupWindowEndUtc <= utcNow)
+        {
+            throw new ArgumentException("Pickup window end must be in the future.", nameof(pickupWindowEndUtc));
+        }
+
+        if (expiresAtUtc < pickupWindowEndUtc)
+        {
+            throw new ArgumentException("Offer expiry cannot be earlier than pickup window end.", nameof(expiresAtUtc));
+        }
+
+        if (!double.IsFinite(pickupLatitude) || pickupLatitude < -90d || pickupLatitude > 90d)
+        {
+            throw new ArgumentOutOfRangeException(nameof(pickupLatitude), pickupLatitude, "Latitude must be a finite number between -90 and 90.");
+        }
+
+        if (!double.IsFinite(pickupLongitude) || pickupLongitude < -180d || pickupLongitude > 180d)
+        {
+            throw new ArgumentOutOfRangeException(nameof(pickupLongitude), pickupLongitude, "Longitude must be a finite number between -180 and 180.");
+        }
+
+        PickupWindowStartUtc = pickupWindowStartUtc;
+        PickupWindowEndUtc = pickupWindowEndUtc;
+        ExpiresAtUtc = expiresAtUtc;
+        PickupAddress = ValidateRequiredLocationField(pickupAddress, 300, nameof(pickupAddress));
+        PickupCity = ValidateRequiredLocationField(pickupCity, 100, nameof(pickupCity));
+        PickupDistrict = ValidateRequiredLocationField(pickupDistrict, 100, nameof(pickupDistrict));
+        PickupLatitude = pickupLatitude;
+        PickupLongitude = pickupLongitude;
+        Touch(utcNow);
+    }
+
+    private static string ValidateRequiredLocationField(string value, int maxLength, string paramName)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new ArgumentException($"{paramName} is required.", paramName);
+        }
+
+        var trimmed = value.Trim();
+        if (trimmed.Length > maxLength)
+        {
+            throw new ArgumentException($"{paramName} cannot exceed {maxLength} characters.", paramName);
+        }
+
+        return trimmed;
+    }
 
     private void SyncActiveStatusFromQuantities()
     {
