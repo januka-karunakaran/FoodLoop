@@ -115,6 +115,40 @@ public static class OffersEndpoints
                 return result.IsFailure ? MapOfferError(result.Error) : Results.Ok(result.Value);
             });
 
+        offers.MapPatch("/{offerId:guid}/quantity", async (
+                Guid offerId,
+                AdjustOfferQuantityRequest request,
+                ClaimsPrincipal user,
+                IOfferService offerService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await offerService.AdjustQuantityAsync(offerId, accountId, request, cancellationToken);
+                return result.IsFailure ? MapOfferError(result.Error) : Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<AdjustOfferQuantityRequest>>();
+
+        offers.MapPost("/{offerId:guid}/cancel", async (
+                Guid offerId,
+                CancelOfferRequest request,
+                ClaimsPrincipal user,
+                IOfferService offerService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await offerService.CancelAsync(offerId, accountId, request, cancellationToken);
+                return result.IsFailure ? MapOfferError(result.Error) : Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<CancelOfferRequest>>();
+
         offers.MapGet("/{offerId:guid}", async (
                 Guid offerId,
                 ClaimsPrincipal user,
@@ -295,5 +329,32 @@ public sealed class UpdateOfferSafetyDetailsRequestValidator : AbstractValidator
             .GreaterThan(x => x.PreparedAtUtc!.Value)
             .When(x => x.PreparedAtUtc.HasValue)
             .WithMessage("Best-before timestamp must be after prepared timestamp.");
+    }
+}
+
+/// <summary>
+/// FluentValidation rules for <see cref="AdjustOfferQuantityRequest"/>.
+/// </summary>
+public sealed class AdjustOfferQuantityRequestValidator : AbstractValidator<AdjustOfferQuantityRequest>
+{
+    public AdjustOfferQuantityRequestValidator()
+    {
+        RuleFor(x => x.NewTotalQuantity)
+            .GreaterThan(0m)
+            .Must(q => decimal.Round(q, FoodOffer.QuantityScale) == q)
+            .WithMessage($"Quantity cannot have more than {FoodOffer.QuantityScale} decimal places.");
+    }
+}
+
+/// <summary>
+/// FluentValidation rules for <see cref="CancelOfferRequest"/>.
+/// </summary>
+public sealed class CancelOfferRequestValidator : AbstractValidator<CancelOfferRequest>
+{
+    public CancelOfferRequestValidator()
+    {
+        RuleFor(x => x.Reason)
+            .NotEmpty()
+            .MaximumLength(500);
     }
 }

@@ -118,6 +118,13 @@ namespace FoodLoop.Modules.Offers.Persistence.Migrations
                     b.Property<DateTimeOffset?>("BestBeforeUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("CancellationReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("CancelledAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Category")
                         .IsRequired()
                         .HasMaxLength(64)

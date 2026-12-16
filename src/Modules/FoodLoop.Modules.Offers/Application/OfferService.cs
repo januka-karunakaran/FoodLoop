@@ -54,6 +54,10 @@ public sealed record DonorOfferListItem(
     DateTimeOffset? ExpiresAtUtc,
     DateTimeOffset UpdatedAtUtc);
 
+public sealed record AdjustOfferQuantityRequest(decimal NewTotalQuantity);
+
+public sealed record CancelOfferRequest(string Reason);
+
 public sealed record PagedOffersResult<T>(
     IReadOnlyList<T> Items,
     int Page,
@@ -93,7 +97,9 @@ public sealed record FoodOfferResponse(
     int ConcurrencyVersion,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc,
-    DateTimeOffset? PublishedAtUtc);
+    DateTimeOffset? PublishedAtUtc,
+    string? CancellationReason,
+    DateTimeOffset? CancelledAtUtc);
 
 public interface IOfferService
 {
@@ -123,6 +129,18 @@ public interface IOfferService
     Task<Result<FoodOfferResponse>> PublishAsync(
         Guid offerId,
         Guid actorAccountId,
+        CancellationToken cancellationToken);
+
+    Task<Result<FoodOfferResponse>> AdjustQuantityAsync(
+        Guid offerId,
+        Guid actorAccountId,
+        AdjustOfferQuantityRequest request,
+        CancellationToken cancellationToken);
+
+    Task<Result<FoodOfferResponse>> CancelAsync(
+        Guid offerId,
+        Guid actorAccountId,
+        CancelOfferRequest request,
         CancellationToken cancellationToken);
 
     Task<Result<FoodOfferResponse>> GetByIdAsync(
@@ -440,6 +458,100 @@ public sealed class OfferService(
         return Result.Success(MapResponse(offer));
     }
 
+    public async Task<Result<FoodOfferResponse>> AdjustQuantityAsync(
+        Guid offerId,
+        Guid actorAccountId,
+        AdjustOfferQuantityRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var offer = await dbContext.FoodOffers
+            .SingleOrDefaultAsync(o => o.Id == offerId, cancellationToken);
+
+        if (offer is null)
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error("offers.not_found", "Food offer was not found."));
+        }
+
+        var access = await donorGuard.CheckDraftAccessAsync(
+            offer.DonorOrganizationId,
+            actorAccountId,
+            cancellationToken);
+
+        if (access.Status != DonorOfferAccessStatus.Allowed)
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error("offers.forbidden", access.FailureReason ?? "You do not have permission to adjust this offer's quantity."));
+        }
+
+        try
+        {
+            offer.AdjustTotalQuantity(request.NewTotalQuantity, timeProvider.GetUtcNow());
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error("offers.invalid_transition", ex.Message));
+        }
+        catch (ArgumentException ex)
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error("offers.invalid_input", ex.Message));
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return Result.Success(MapResponse(offer));
+    }
+
+    public async Task<Result<FoodOfferResponse>> CancelAsync(
+        Guid offerId,
+        Guid actorAccountId,
+        CancelOfferRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var offer = await dbContext.FoodOffers
+            .SingleOrDefaultAsync(o => o.Id == offerId, cancellationToken);
+
+        if (offer is null)
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error("offers.not_found", "Food offer was not found."));
+        }
+
+        var access = await donorGuard.CheckDraftAccessAsync(
+            offer.DonorOrganizationId,
+            actorAccountId,
+            cancellationToken);
+
+        if (access.Status != DonorOfferAccessStatus.Allowed)
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error("offers.forbidden", access.FailureReason ?? "You do not have permission to cancel this offer."));
+        }
+
+        try
+        {
+            offer.CancelWithReason(request.Reason, timeProvider.GetUtcNow());
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error("offers.invalid_transition", ex.Message));
+        }
+        catch (ArgumentException ex)
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error("offers.invalid_input", ex.Message));
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return Result.Success(MapResponse(offer));
+    }
+
     public async Task<Result<FoodOfferResponse>> GetByIdAsync(
         Guid offerId,
         Guid actorAccountId,
@@ -582,5 +694,7 @@ public sealed class OfferService(
             offer.ConcurrencyVersion,
             offer.CreatedAtUtc,
             offer.UpdatedAtUtc,
-            offer.PublishedAtUtc);
+            offer.PublishedAtUtc,
+            offer.CancellationReason,
+            offer.CancelledAtUtc);
 }

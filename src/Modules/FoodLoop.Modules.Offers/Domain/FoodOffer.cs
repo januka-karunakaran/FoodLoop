@@ -90,6 +90,10 @@ public sealed class FoodOffer
 
     public DateTimeOffset? PublishedAtUtc { get; private set; }
 
+    public string? CancellationReason { get; private set; }
+
+    public DateTimeOffset? CancelledAtUtc { get; private set; }
+
     public static FoodOffer CreateDraft(
         Guid donorOrganizationId,
         Guid createdByAccountId,
@@ -219,6 +223,37 @@ public sealed class FoodOffer
     public void MarkExpired(DateTimeOffset utcNow) => TransitionTo(FoodOfferStatus.Expired, utcNow);
 
     public void Cancel(DateTimeOffset utcNow) => TransitionTo(FoodOfferStatus.Cancelled, utcNow);
+
+    public void CancelWithReason(string reason, DateTimeOffset utcNow)
+    {
+        FoodOfferLifecycleStateMachine.EnsureCanTransition(Status, FoodOfferStatus.Cancelled);
+        CancellationReason = ValidateRequiredLocationField(reason, 500, nameof(reason));
+        CancelledAtUtc = utcNow;
+        Status = FoodOfferStatus.Cancelled;
+        Touch(utcNow);
+    }
+
+    public void AdjustTotalQuantity(decimal newTotalQuantity, DateTimeOffset utcNow)
+    {
+        if (FoodOfferLifecycleStateMachine.IsTerminal(Status))
+        {
+            throw new InvalidOperationException(
+                $"Cannot adjust quantity when offer is in terminal '{Status}' status.");
+        }
+
+        ValidatePositiveQuantity(newTotalQuantity, nameof(newTotalQuantity));
+
+        var allocated = ReservedQuantity + CollectedQuantity;
+        if (newTotalQuantity < allocated)
+        {
+            throw new InvalidOperationException(
+                $"Total quantity ({newTotalQuantity}) cannot be reduced below allocated quantity ({allocated}).");
+        }
+
+        TotalQuantity = newTotalQuantity;
+        SyncActiveStatusFromQuantities();
+        Touch(utcNow);
+    }
 
     public void RemoveByModeration(DateTimeOffset utcNow) => TransitionTo(FoodOfferStatus.RemovedByModeration, utcNow);
 
