@@ -88,6 +88,8 @@ public sealed class FoodOffer
 
     public DateTimeOffset UpdatedAtUtc { get; private set; }
 
+    public DateTimeOffset? PublishedAtUtc { get; private set; }
+
     public static FoodOffer CreateDraft(
         Guid donorOrganizationId,
         Guid createdByAccountId,
@@ -186,6 +188,33 @@ public sealed class FoodOffer
     }
 
     public void Publish(DateTimeOffset utcNow) => TransitionTo(FoodOfferStatus.Published, utcNow);
+
+    public void PublishForMarketplace(DateTimeOffset utcNow)
+    {
+        FoodOfferLifecycleStateMachine.EnsureCanTransition(Status, FoodOfferStatus.Published);
+
+        if (!HasValidPickupLocationAndWindow)
+        {
+            throw new InvalidOperationException(
+                "Pickup window and location must be completed before publishing an offer.");
+        }
+
+        if (PickupWindowEndUtc!.Value <= utcNow)
+        {
+            throw new InvalidOperationException(
+                "Pickup window end must be in the future at the time of publication.");
+        }
+
+        if (!HasSafetyDetails)
+        {
+            throw new InvalidOperationException(
+                "Donor-declared food safety details and attestation must be completed before publishing an offer.");
+        }
+
+        Status = FoodOfferStatus.Published;
+        PublishedAtUtc = utcNow;
+        Touch(utcNow);
+    }
 
     public void MarkExpired(DateTimeOffset utcNow) => TransitionTo(FoodOfferStatus.Expired, utcNow);
 

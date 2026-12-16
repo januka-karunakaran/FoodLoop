@@ -100,6 +100,21 @@ public static class OffersEndpoints
             })
             .AddEndpointFilter<ValidationFilter<UpdateOfferSafetyDetailsRequest>>();
 
+        offers.MapPost("/{offerId:guid}/publish", async (
+                Guid offerId,
+                ClaimsPrincipal user,
+                IOfferService offerService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await offerService.PublishAsync(offerId, accountId, cancellationToken);
+                return result.IsFailure ? MapOfferError(result.Error) : Results.Ok(result.Value);
+            });
+
         offers.MapGet("/{offerId:guid}", async (
                 Guid offerId,
                 ClaimsPrincipal user,
@@ -157,8 +172,8 @@ public static class OffersEndpoints
         var statusCode = error.Code switch
         {
             "offers.not_found" or "offers.organization_not_found" => StatusCodes.Status404NotFound,
-            "offers.forbidden" => StatusCodes.Status403Forbidden,
-            "offers.conflict" or "offers.invalid_transition" => StatusCodes.Status409Conflict,
+            "offers.forbidden" or "offers.donor_not_verified_or_suspended" => StatusCodes.Status403Forbidden,
+            "offers.conflict" or "offers.invalid_transition" or "offers.safety_policy_unwired" => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest
         };
 

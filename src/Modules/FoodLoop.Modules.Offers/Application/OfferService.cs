@@ -92,7 +92,8 @@ public sealed record FoodOfferResponse(
     bool HasSafetyDetails,
     int ConcurrencyVersion,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    DateTimeOffset? PublishedAtUtc);
 
 public interface IOfferService
 {
@@ -119,6 +120,11 @@ public interface IOfferService
         UpdateOfferSafetyDetailsRequest request,
         CancellationToken cancellationToken);
 
+    Task<Result<FoodOfferResponse>> PublishAsync(
+        Guid offerId,
+        Guid actorAccountId,
+        CancellationToken cancellationToken);
+
     Task<Result<FoodOfferResponse>> GetByIdAsync(
         Guid offerId,
         Guid actorAccountId,
@@ -140,6 +146,7 @@ public interface IOfferService
 public sealed class OfferService(
     OffersDbContext dbContext,
     IDonorOrganizationGuard donorGuard,
+    IOfferSafetyPolicy safetyPolicy,
     TimeProvider timeProvider) : IOfferService
 {
     public async Task<Result<FoodOfferResponse>> CreateDraftAsync(
@@ -358,6 +365,81 @@ public sealed class OfferService(
         return Result.Success(MapResponse(offer));
     }
 
+    public async Task<Result<FoodOfferResponse>> PublishAsync(
+        Guid offerId,
+        Guid actorAccountId,
+        CancellationToken cancellationToken)
+    {
+        var offer = await dbContext.FoodOffers
+            .SingleOrDefaultAsync(o => o.Id == offerId, cancellationToken);
+
+        if (offer is null)
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error("offers.not_found", "Food offer was not found."));
+        }
+
+        var access = await donorGuard.CheckPublishEligibilityAsync(
+            offer.DonorOrganizationId,
+            actorAccountId,
+            cancellationToken);
+
+        if (access.Status != DonorOfferAccessStatus.Allowed)
+        {
+            var code = access.Status switch
+            {
+                DonorOfferAccessStatus.OrganizationNotFound => "offers.organization_not_found",
+                DonorOfferAccessStatus.NotVerifiedOrSuspended => "offers.donor_not_verified_or_suspended",
+                _ => "offers.forbidden"
+            };
+
+            return Result.Failure<FoodOfferResponse>(
+                new Error(code, access.FailureReason ?? "Donor organization is not eligible to publish offers."));
+        }
+
+        if (!FoodOfferLifecycleStateMachine.CanTransition(offer.Status, FoodOfferStatus.Published))
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error("offers.invalid_transition", $"Cannot publish offer from '{offer.Status}' status."));
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var categoryDef = FoodCategoryUnitCatalog.Categories.Single(c => c.Category == offer.Category);
+
+        var safetyResult = safetyPolicy.EvaluateForPublish(
+            new OfferSafetyPolicyInput(
+                categoryDef.Code,
+                categoryDef.RequiresColdChainByDefault,
+                offer.StorageCondition?.ToString(),
+                offer.AllergenInfo,
+                offer.PreparedAtUtc,
+                offer.BestBeforeUtc,
+                offer.PickupWindowEndUtc,
+                offer.DonorSafetyAttestationConfirmed),
+            now);
+
+        if (!safetyResult.IsAllowed)
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error(
+                    safetyResult.FailureCode ?? "offers.safety_policy_rejected",
+                    safetyResult.FailureReason ?? "Offer does not satisfy mandatory food safety policy."));
+        }
+
+        try
+        {
+            offer.PublishForMarketplace(now);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error("offers.incomplete_for_publish", ex.Message));
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return Result.Success(MapResponse(offer));
+    }
+
     public async Task<Result<FoodOfferResponse>> GetByIdAsync(
         Guid offerId,
         Guid actorAccountId,
@@ -499,5 +581,6 @@ public sealed class OfferService(
             offer.HasSafetyDetails,
             offer.ConcurrencyVersion,
             offer.CreatedAtUtc,
-            offer.UpdatedAtUtc);
+            offer.UpdatedAtUtc,
+            offer.PublishedAtUtc);
 }

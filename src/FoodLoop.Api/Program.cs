@@ -54,6 +54,7 @@ builder.Services.AddOffersModule(
     databaseOptions.ConnectionString,
     databaseOptions.MaxPoolSize,
     databaseOptions.CommandTimeoutSeconds);
+builder.Services.AddSafetyModule();
 
 var jwtOptions = builder.Configuration
     .GetSection(JwtOptions.SectionName)

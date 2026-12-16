@@ -182,6 +182,9 @@ namespace FoodLoop.Modules.Offers.Persistence.Migrations
                     b.Property<DateTimeOffset?>("PreparedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("PublishedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<decimal>("ReservedQuantity")
                         .HasPrecision(18, 3)
                         .HasColumnType("numeric(18,3)");

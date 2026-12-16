@@ -1,5 +1,6 @@
 using FoodLoop.Modules.Offers.Application;
 using FoodLoop.Modules.Offers.Persistence;
+using FoodLoop.SharedKernel.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -36,6 +37,7 @@ public static class DependencyInjection
         });
 
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<IOfferSafetyPolicy, BlockingDefaultOfferSafetyPolicy>();
         services.AddScoped<IOfferReferenceDataService, OfferReferenceDataService>();
         services.AddScoped<IOfferService, OfferService>();
 
