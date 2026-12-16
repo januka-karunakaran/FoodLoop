@@ -28,7 +28,7 @@ public sealed class OfferDetailAndPaginationTests
             .UseNpgsql("Host=localhost;Database=unused")
             .Options;
         await using var db = new OffersDbContext(options);
-        var service = new OfferService(db, new AllowGuard(), TimeProvider.System);
+        var service = new OfferService(db, new AllowGuard(), new BlockingDefaultOfferSafetyPolicy(), TimeProvider.System);
 
         var result = await service.ListByDonorOrganizationAsync(
             Guid.NewGuid(),

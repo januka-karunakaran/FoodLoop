@@ -93,6 +93,7 @@ public sealed class OffersDbContext(DbContextOptions<OffersDbContext> options) :
             entity.Property(e => e.ConcurrencyVersion).IsConcurrencyToken().IsRequired();
             entity.Property(e => e.CreatedAtUtc).IsRequired();
             entity.Property(e => e.UpdatedAtUtc).IsRequired();
+            entity.Property(e => e.PublishedAtUtc);
 
             entity.HasIndex(e => new { e.DonorOrganizationId, e.Status })
                 .HasDatabaseName("ix_food_offers_donor_status");
