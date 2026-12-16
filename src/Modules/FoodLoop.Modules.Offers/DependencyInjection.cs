@@ -38,6 +38,7 @@ public static class DependencyInjection
 
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IOfferSafetyPolicy, BlockingDefaultOfferSafetyPolicy>();
+        services.AddScoped<IOfferAuditLogger, OfferAuditLogger>();
         services.AddScoped<IOfferReferenceDataService, OfferReferenceDataService>();
         services.AddScoped<IOfferService, OfferService>();
 
