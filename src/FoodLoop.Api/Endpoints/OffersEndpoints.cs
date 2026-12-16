@@ -65,6 +65,40 @@ public static class OffersEndpoints
             })
             .AddEndpointFilter<ValidationFilter<UpdateOfferPickupRequest>>();
 
+        offers.MapPut("/{offerId:guid}", async (
+                Guid offerId,
+                UpdateOfferDraftRequest request,
+                ClaimsPrincipal user,
+                IOfferService offerService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await offerService.UpdateDraftAsync(offerId, accountId, request, cancellationToken);
+                return result.IsFailure ? MapOfferError(result.Error) : Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<UpdateOfferDraftRequest>>();
+
+        offers.MapPut("/{offerId:guid}/safety", async (
+                Guid offerId,
+                UpdateOfferSafetyDetailsRequest request,
+                ClaimsPrincipal user,
+                IOfferService offerService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await offerService.UpdateSafetyDetailsAsync(offerId, accountId, request, cancellationToken);
+                return result.IsFailure ? MapOfferError(result.Error) : Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<UpdateOfferSafetyDetailsRequest>>();
+
         return v1;
     }
 
@@ -158,5 +192,51 @@ public sealed class UpdateOfferPickupRequestValidator : AbstractValidator<Update
         RuleFor(x => x.PickupLongitude)
             .Must(lng => double.IsFinite(lng) && lng >= -180d && lng <= 180d)
             .WithMessage("Longitude must be between -180 and 180.");
+    }
+}
+
+/// <summary>
+/// FluentValidation rules for <see cref="UpdateOfferDraftRequest"/>.
+/// </summary>
+public sealed class UpdateOfferDraftRequestValidator : AbstractValidator<UpdateOfferDraftRequest>
+{
+    public UpdateOfferDraftRequestValidator()
+    {
+        RuleFor(x => x.Title)
+            .NotEmpty()
+            .MinimumLength(FoodOffer.MinTitleLength)
+            .MaximumLength(FoodOffer.MaxTitleLength);
+
+        RuleFor(x => x.Description)
+            .MaximumLength(FoodOffer.MaxDescriptionLength);
+
+        RuleFor(x => x.Category).IsInEnum();
+        RuleFor(x => x.Unit).IsInEnum();
+
+        RuleFor(x => x.TotalQuantity)
+            .GreaterThan(0m)
+            .Must(q => decimal.Round(q, FoodOffer.QuantityScale) == q)
+            .WithMessage($"Quantity cannot have more than {FoodOffer.QuantityScale} decimal places.");
+
+        RuleFor(x => x)
+            .Must(x => FoodCategoryUnitCatalog.IsCompatible(x.Category, x.Unit))
+            .WithMessage("Measurement unit is not compatible with the selected food category.");
+    }
+}
+
+/// <summary>
+/// FluentValidation rules for <see cref="UpdateOfferSafetyDetailsRequest"/>.
+/// </summary>
+public sealed class UpdateOfferSafetyDetailsRequestValidator : AbstractValidator<UpdateOfferSafetyDetailsRequest>
+{
+    public UpdateOfferSafetyDetailsRequestValidator()
+    {
+        RuleFor(x => x.StorageCondition).IsInEnum();
+        RuleFor(x => x.AllergenInfo).NotEmpty().MaximumLength(500);
+        RuleFor(x => x.HandlingNotes).MaximumLength(1000).When(x => !string.IsNullOrWhiteSpace(x.HandlingNotes));
+        RuleFor(x => x.BestBeforeUtc)
+            .GreaterThan(x => x.PreparedAtUtc!.Value)
+            .When(x => x.PreparedAtUtc.HasValue)
+            .WithMessage("Best-before timestamp must be after prepared timestamp.");
     }
 }
