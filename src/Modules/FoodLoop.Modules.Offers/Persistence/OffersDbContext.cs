@@ -82,6 +82,14 @@ public sealed class OffersDbContext(DbContextOptions<OffersDbContext> options) :
             entity.Property(e => e.PickupLongitude);
             entity.Ignore(e => e.HasValidPickupLocationAndWindow);
 
+            entity.Property(e => e.StorageCondition).HasConversion<string>().HasMaxLength(32);
+            entity.Property(e => e.AllergenInfo).HasMaxLength(500);
+            entity.Property(e => e.HandlingNotes).HasMaxLength(1000);
+            entity.Property(e => e.PreparedAtUtc);
+            entity.Property(e => e.BestBeforeUtc);
+            entity.Property(e => e.DonorSafetyAttestationConfirmed).IsRequired();
+            entity.Ignore(e => e.HasSafetyDetails);
+
             entity.Property(e => e.ConcurrencyVersion).IsConcurrencyToken().IsRequired();
             entity.Property(e => e.CreatedAtUtc).IsRequired();
             entity.Property(e => e.UpdatedAtUtc).IsRequired();

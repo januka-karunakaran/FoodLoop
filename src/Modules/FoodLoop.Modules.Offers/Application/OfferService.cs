@@ -24,6 +24,21 @@ public sealed record UpdateOfferPickupRequest(
     double PickupLatitude,
     double PickupLongitude);
 
+public sealed record UpdateOfferDraftRequest(
+    string Title,
+    string Description,
+    FoodCategory Category,
+    MeasurementUnit Unit,
+    decimal TotalQuantity);
+
+public sealed record UpdateOfferSafetyDetailsRequest(
+    StorageCondition StorageCondition,
+    string AllergenInfo,
+    string? HandlingNotes,
+    DateTimeOffset? PreparedAtUtc,
+    DateTimeOffset BestBeforeUtc,
+    bool DonorSafetyAttestationConfirmed);
+
 public sealed record FoodOfferResponse(
     Guid Id,
     Guid DonorOrganizationId,
@@ -46,6 +61,13 @@ public sealed record FoodOfferResponse(
     double? PickupLatitude,
     double? PickupLongitude,
     bool HasValidPickupLocationAndWindow,
+    StorageCondition? StorageCondition,
+    string? AllergenInfo,
+    string? HandlingNotes,
+    DateTimeOffset? PreparedAtUtc,
+    DateTimeOffset? BestBeforeUtc,
+    bool DonorSafetyAttestationConfirmed,
+    bool HasSafetyDetails,
     int ConcurrencyVersion,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc);
@@ -61,6 +83,18 @@ public interface IOfferService
         Guid offerId,
         Guid actorAccountId,
         UpdateOfferPickupRequest request,
+        CancellationToken cancellationToken);
+
+    Task<Result<FoodOfferResponse>> UpdateDraftAsync(
+        Guid offerId,
+        Guid actorAccountId,
+        UpdateOfferDraftRequest request,
+        CancellationToken cancellationToken);
+
+    Task<Result<FoodOfferResponse>> UpdateSafetyDetailsAsync(
+        Guid offerId,
+        Guid actorAccountId,
+        UpdateOfferSafetyDetailsRequest request,
         CancellationToken cancellationToken);
 }
 
@@ -181,6 +215,113 @@ public sealed class OfferService(
         return Result.Success(MapResponse(offer));
     }
 
+    public async Task<Result<FoodOfferResponse>> UpdateDraftAsync(
+        Guid offerId,
+        Guid actorAccountId,
+        UpdateOfferDraftRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var offer = await dbContext.FoodOffers
+            .SingleOrDefaultAsync(o => o.Id == offerId, cancellationToken);
+
+        if (offer is null)
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error("offers.not_found", "Food offer was not found."));
+        }
+
+        var access = await donorGuard.CheckDraftAccessAsync(
+            offer.DonorOrganizationId,
+            actorAccountId,
+            cancellationToken);
+
+        if (access.Status != DonorOfferAccessStatus.Allowed)
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error("offers.forbidden", access.FailureReason ?? "You do not have permission to update this offer."));
+        }
+
+        try
+        {
+            offer.UpdateDraftDetails(
+                request.Title,
+                request.Description,
+                request.Category,
+                request.Unit,
+                request.TotalQuantity,
+                timeProvider.GetUtcNow());
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error("offers.invalid_transition", ex.Message));
+        }
+        catch (ArgumentException ex)
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error("offers.invalid_input", ex.Message));
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return Result.Success(MapResponse(offer));
+    }
+
+    public async Task<Result<FoodOfferResponse>> UpdateSafetyDetailsAsync(
+        Guid offerId,
+        Guid actorAccountId,
+        UpdateOfferSafetyDetailsRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var offer = await dbContext.FoodOffers
+            .SingleOrDefaultAsync(o => o.Id == offerId, cancellationToken);
+
+        if (offer is null)
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error("offers.not_found", "Food offer was not found."));
+        }
+
+        var access = await donorGuard.CheckDraftAccessAsync(
+            offer.DonorOrganizationId,
+            actorAccountId,
+            cancellationToken);
+
+        if (access.Status != DonorOfferAccessStatus.Allowed)
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error("offers.forbidden", access.FailureReason ?? "You do not have permission to update this offer."));
+        }
+
+        try
+        {
+            offer.SetSafetyDetails(
+                request.StorageCondition,
+                request.AllergenInfo,
+                request.HandlingNotes,
+                request.PreparedAtUtc,
+                request.BestBeforeUtc,
+                request.DonorSafetyAttestationConfirmed,
+                timeProvider.GetUtcNow());
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error("offers.invalid_transition", ex.Message));
+        }
+        catch (ArgumentException ex)
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error("offers.invalid_input", ex.Message));
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return Result.Success(MapResponse(offer));
+    }
+
     internal static FoodOfferResponse MapResponse(FoodOffer offer) =>
         new(
             offer.Id,
@@ -204,6 +345,13 @@ public sealed class OfferService(
             offer.PickupLatitude,
             offer.PickupLongitude,
             offer.HasValidPickupLocationAndWindow,
+            offer.StorageCondition,
+            offer.AllergenInfo,
+            offer.HandlingNotes,
+            offer.PreparedAtUtc,
+            offer.BestBeforeUtc,
+            offer.DonorSafetyAttestationConfirmed,
+            offer.HasSafetyDetails,
             offer.ConcurrencyVersion,
             offer.CreatedAtUtc,
             offer.UpdatedAtUtc);

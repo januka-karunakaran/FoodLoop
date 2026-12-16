@@ -111,6 +111,13 @@ namespace FoodLoop.Modules.Offers.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("AllergenInfo")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("BestBeforeUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Category")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -138,8 +145,15 @@ namespace FoodLoop.Modules.Offers.Persistence.Migrations
                     b.Property<Guid>("DonorOrganizationId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("DonorSafetyAttestationConfirmed")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTimeOffset?>("ExpiresAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("HandlingNotes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.Property<string>("PickupAddress")
                         .HasMaxLength(300)
@@ -165,6 +179,9 @@ namespace FoodLoop.Modules.Offers.Persistence.Migrations
                     b.Property<DateTimeOffset?>("PickupWindowStartUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("PreparedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<decimal>("ReservedQuantity")
                         .HasPrecision(18, 3)
                         .HasColumnType("numeric(18,3)");
@@ -173,6 +190,10 @@ namespace FoodLoop.Modules.Offers.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<string>("StorageCondition")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.Property<string>("Title")
                         .IsRequired()

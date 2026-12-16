@@ -64,6 +64,24 @@ public sealed class FoodOffer
         PickupLatitude.HasValue &&
         PickupLongitude.HasValue;
 
+    public StorageCondition? StorageCondition { get; private set; }
+
+    public string? AllergenInfo { get; private set; }
+
+    public string? HandlingNotes { get; private set; }
+
+    public DateTimeOffset? PreparedAtUtc { get; private set; }
+
+    public DateTimeOffset? BestBeforeUtc { get; private set; }
+
+    public bool DonorSafetyAttestationConfirmed { get; private set; }
+
+    public bool HasSafetyDetails =>
+        StorageCondition.HasValue &&
+        BestBeforeUtc.HasValue &&
+        DonorSafetyAttestationConfirmed &&
+        !string.IsNullOrWhiteSpace(AllergenInfo);
+
     public int ConcurrencyVersion { get; private set; }
 
     public DateTimeOffset CreatedAtUtc { get; private set; }
@@ -227,6 +245,85 @@ public sealed class FoodOffer
         PickupDistrict = ValidateRequiredLocationField(pickupDistrict, 100, nameof(pickupDistrict));
         PickupLatitude = pickupLatitude;
         PickupLongitude = pickupLongitude;
+        Touch(utcNow);
+    }
+
+    public void UpdateDraftDetails(
+        string title,
+        string description,
+        FoodCategory category,
+        MeasurementUnit unit,
+        decimal totalQuantity,
+        DateTimeOffset utcNow)
+    {
+        if (Status != FoodOfferStatus.Draft)
+        {
+            throw new InvalidOperationException(
+                $"Offer details can only be edited in Draft status, not '{Status}'.");
+        }
+
+        Title = ValidateTitle(title);
+        Description = ValidateDescription(description);
+        FoodCategoryUnitCatalog.ValidateCompatibility(category, unit);
+        ValidatePositiveQuantity(totalQuantity, nameof(totalQuantity));
+
+        Category = category;
+        Unit = unit;
+        TotalQuantity = totalQuantity;
+        Touch(utcNow);
+    }
+
+    public void SetSafetyDetails(
+        StorageCondition storageCondition,
+        string allergenInfo,
+        string? handlingNotes,
+        DateTimeOffset? preparedAtUtc,
+        DateTimeOffset bestBeforeUtc,
+        bool donorSafetyAttestationConfirmed,
+        DateTimeOffset utcNow)
+    {
+        if (Status != FoodOfferStatus.Draft)
+        {
+            throw new InvalidOperationException(
+                $"Safety details can only be edited in Draft status, not '{Status}'.");
+        }
+
+        if (!Enum.IsDefined(storageCondition))
+        {
+            throw new ArgumentOutOfRangeException(nameof(storageCondition), storageCondition, "Unsupported storage condition.");
+        }
+
+        var trimmedAllergens = ValidateRequiredLocationField(allergenInfo, 500, nameof(allergenInfo));
+        string? trimmedHandling = null;
+        if (!string.IsNullOrWhiteSpace(handlingNotes))
+        {
+            trimmedHandling = ValidateRequiredLocationField(handlingNotes, 1000, nameof(handlingNotes));
+        }
+
+        if (bestBeforeUtc <= utcNow)
+        {
+            throw new ArgumentException("Best-before timestamp must be in the future.", nameof(bestBeforeUtc));
+        }
+
+        if (preparedAtUtc.HasValue)
+        {
+            if (preparedAtUtc.Value > utcNow)
+            {
+                throw new ArgumentException("Prepared timestamp cannot be in the future.", nameof(preparedAtUtc));
+            }
+
+            if (bestBeforeUtc <= preparedAtUtc.Value)
+            {
+                throw new ArgumentException("Best-before timestamp must be after prepared timestamp.", nameof(bestBeforeUtc));
+            }
+        }
+
+        StorageCondition = storageCondition;
+        AllergenInfo = trimmedAllergens;
+        HandlingNotes = trimmedHandling;
+        PreparedAtUtc = preparedAtUtc;
+        BestBeforeUtc = bestBeforeUtc;
+        DonorSafetyAttestationConfirmed = donorSafetyAttestationConfirmed;
         Touch(utcNow);
     }
 
