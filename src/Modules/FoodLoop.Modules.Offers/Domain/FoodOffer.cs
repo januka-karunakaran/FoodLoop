@@ -99,6 +99,7 @@ public sealed class FoodOffer
         }
 
         ReservedQuantity += quantity;
+        SyncActiveStatusFromQuantities();
         Touch(utcNow);
     }
 
@@ -113,6 +114,7 @@ public sealed class FoodOffer
         }
 
         ReservedQuantity -= quantity;
+        SyncActiveStatusFromQuantities();
         Touch(utcNow);
     }
 
@@ -128,7 +130,50 @@ public sealed class FoodOffer
 
         ReservedQuantity -= quantity;
         CollectedQuantity += quantity;
+        SyncActiveStatusFromQuantities();
         Touch(utcNow);
+    }
+
+    public void TransitionTo(FoodOfferStatus targetStatus, DateTimeOffset utcNow)
+    {
+        FoodOfferLifecycleStateMachine.EnsureCanTransition(Status, targetStatus);
+        Status = targetStatus;
+        Touch(utcNow);
+    }
+
+    public void Publish(DateTimeOffset utcNow) => TransitionTo(FoodOfferStatus.Published, utcNow);
+
+    public void MarkExpired(DateTimeOffset utcNow) => TransitionTo(FoodOfferStatus.Expired, utcNow);
+
+    public void Cancel(DateTimeOffset utcNow) => TransitionTo(FoodOfferStatus.Cancelled, utcNow);
+
+    public void RemoveByModeration(DateTimeOffset utcNow) => TransitionTo(FoodOfferStatus.RemovedByModeration, utcNow);
+
+    public void Complete(DateTimeOffset utcNow) => TransitionTo(FoodOfferStatus.Completed, utcNow);
+
+    private void SyncActiveStatusFromQuantities()
+    {
+        if (Status is not (FoodOfferStatus.Published or FoodOfferStatus.PartiallyReserved or FoodOfferStatus.FullyReserved))
+        {
+            return;
+        }
+
+        if (CollectedQuantity == TotalQuantity)
+        {
+            Status = FoodOfferStatus.Completed;
+        }
+        else if (AvailableQuantity == 0m && ReservedQuantity > 0m)
+        {
+            Status = FoodOfferStatus.FullyReserved;
+        }
+        else if (ReservedQuantity > 0m || CollectedQuantity > 0m)
+        {
+            Status = FoodOfferStatus.PartiallyReserved;
+        }
+        else
+        {
+            Status = FoodOfferStatus.Published;
+        }
     }
 
     public void ValidateQuantityInvariants()
