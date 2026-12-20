@@ -186,6 +186,7 @@ public sealed class OfferService(
     OffersDbContext dbContext,
     IDonorOrganizationGuard donorGuard,
     IOfferSafetyPolicy safetyPolicy,
+    IOfferListingRestrictionPolicy listingRestrictionPolicy,
     IOfferAuditLogger auditLogger,
     TimeProvider timeProvider) : IOfferService
 {
@@ -342,6 +343,24 @@ public sealed class OfferService(
                 new Error("offers.forbidden", access.FailureReason ?? "You do not have permission to update this offer."));
         }
 
+        if (Enum.IsDefined(request.Category))
+        {
+            var categoryDef = FoodCategoryUnitCatalog.Categories.Single(c => c.Category == request.Category);
+            var restriction = await listingRestrictionPolicy.EvaluateListingAsync(
+                categoryDef.Code,
+                request.Title,
+                request.Description,
+                cancellationToken);
+
+            if (!restriction.IsAllowed)
+            {
+                return Result.Failure<FoodOfferResponse>(
+                    new Error(
+                        restriction.FailureCode ?? "safety.listing_restricted",
+                        restriction.FailureReason ?? "Listing violates current safety policy restrictions."));
+            }
+        }
+
         var prevQty = offer.TotalQuantity;
         try
         {
@@ -478,6 +497,20 @@ public sealed class OfferService(
 
         var now = timeProvider.GetUtcNow();
         var categoryDef = FoodCategoryUnitCatalog.Categories.Single(c => c.Category == offer.Category);
+
+        var restrictionResult = await listingRestrictionPolicy.EvaluateListingAsync(
+            categoryDef.Code,
+            offer.Title,
+            offer.Description,
+            cancellationToken);
+
+        if (!restrictionResult.IsAllowed)
+        {
+            return Result.Failure<FoodOfferResponse>(
+                new Error(
+                    restrictionResult.FailureCode ?? "safety.listing_restricted",
+                    restrictionResult.FailureReason ?? "Listing violates current safety policy restrictions."));
+        }
 
         var safetyResult = safetyPolicy.EvaluateForPublish(
             new OfferSafetyPolicyInput(

@@ -39,6 +39,7 @@ public static class DependencyInjection
         services.TryAddSingleton(TimeProvider.System);
         services.Replace(ServiceDescriptor.Singleton<IOfferSafetyPolicy, OfferSafetyPolicy>());
         services.AddScoped<ISafetyListingPolicyService, SafetyListingPolicyService>();
+        services.Replace(ServiceDescriptor.Scoped<IOfferListingRestrictionPolicy, SafetyListingRestrictionPolicy>());
 
         return services;
     }

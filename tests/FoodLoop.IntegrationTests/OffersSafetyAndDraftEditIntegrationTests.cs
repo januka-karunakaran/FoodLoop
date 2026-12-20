@@ -12,6 +12,7 @@ using FoodLoop.Modules.Offers.Persistence;
 using FoodLoop.Modules.Organizations.Application;
 using FoodLoop.Modules.Organizations.Domain;
 using FoodLoop.Modules.Organizations.Persistence;
+using FoodLoop.Modules.Safety.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -59,6 +60,7 @@ public sealed class OffersSafetyAndDraftEditIntegrationTests(PostgresContainerFi
             await scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Database.MigrateAsync();
             await scope.ServiceProvider.GetRequiredService<OrganizationsDbContext>().Database.MigrateAsync();
             await scope.ServiceProvider.GetRequiredService<OffersDbContext>().Database.MigrateAsync();
+            await scope.ServiceProvider.GetRequiredService<SafetyDbContext>().Database.MigrateAsync();
         }
 
         using var donorClient = factory.CreateClient();
