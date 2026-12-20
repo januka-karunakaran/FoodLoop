@@ -488,7 +488,8 @@ public sealed class OfferService(
                 offer.PreparedAtUtc,
                 offer.BestBeforeUtc,
                 offer.PickupWindowEndUtc,
-                offer.DonorSafetyAttestationConfirmed),
+                offer.DonorSafetyAttestationConfirmed,
+                offer.HandlingNotes),
             now);
 
         if (!safetyResult.IsAllowed)
