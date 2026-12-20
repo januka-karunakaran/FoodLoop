@@ -40,6 +40,8 @@ builder.Services.AddFoodLoopPersistence(
     databaseOptions.ConnectionString,
     databaseOptions.MaxPoolSize,
     databaseOptions.CommandTimeoutSeconds);
+builder.Services.AddFoodLoopPrivateObjectStorage(options =>
+    builder.Configuration.GetSection(FoodLoop.Infrastructure.Storage.PrivateObjectStorageOptions.SectionName).Bind(options));
 builder.Services.AddIdentityModule(
     databaseOptions.ConnectionString,
     databaseOptions.MaxPoolSize,
