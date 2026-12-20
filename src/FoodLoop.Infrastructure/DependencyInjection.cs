@@ -1,6 +1,9 @@
 using FoodLoop.Infrastructure.Persistence;
+using FoodLoop.Infrastructure.Storage;
+using FoodLoop.SharedKernel.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace FoodLoop.Infrastructure;
@@ -39,6 +42,41 @@ public static class DependencyInjection
                     npgsql.MigrationsAssembly(typeof(FoodLoopDbContext).Assembly.FullName);
                     npgsql.MigrationsHistoryTable("__EFMigrationsHistory", FoodLoopDbContext.PlatformSchema);
                 });
+        });
+
+        return services;
+    }
+
+    public static IServiceCollection AddFoodLoopPrivateObjectStorage(
+        this IServiceCollection services,
+        Action<PrivateObjectStorageOptions>? configure = null)
+    {
+        var optionsBuilder = services.AddOptions<PrivateObjectStorageOptions>();
+        if (configure is not null)
+        {
+            optionsBuilder.Configure(configure);
+        }
+
+        services.AddSingleton<IPrivateObjectStorage>(sp =>
+        {
+            var opts = sp.GetRequiredService<IOptions<PrivateObjectStorageOptions>>();
+            var timeProvider = sp.GetService<TimeProvider>();
+
+            var useS3 = string.Equals(opts.Value.Provider, "S3", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(opts.Value.ServiceUrl)
+                && !string.IsNullOrWhiteSpace(opts.Value.AccessKeyId)
+                && !string.IsNullOrWhiteSpace(opts.Value.SecretAccessKey);
+
+            if (useS3)
+            {
+                var httpClient = new HttpClient(new SocketsHttpHandler
+                {
+                    PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+                });
+                return new S3CompatibleObjectStorage(httpClient, opts, timeProvider);
+            }
+
+            return new LocalPrivateObjectStorage(opts, timeProvider);
         });
 
         return services;
