@@ -8,7 +8,8 @@ public sealed record OfferSafetyPolicyInput(
     DateTimeOffset? PreparedAtUtc,
     DateTimeOffset? BestBeforeUtc,
     DateTimeOffset? PickupWindowEndUtc,
-    bool DonorSafetyAttestationConfirmed);
+    bool DonorSafetyAttestationConfirmed,
+    string? HandlingNotes = null);
 
 public sealed record OfferSafetyPolicyResult(
     bool IsAllowed,

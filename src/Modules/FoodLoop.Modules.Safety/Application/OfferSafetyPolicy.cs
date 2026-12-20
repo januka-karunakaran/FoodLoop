@@ -1,18 +1,27 @@
+using FoodLoop.Modules.Safety.Options;
 using FoodLoop.SharedKernel.Contracts;
+using Microsoft.Extensions.Options;
 
 namespace FoodLoop.Modules.Safety.Application;
 
 /// <summary>
-/// Enforces mandatory donor-declared safety completeness, cold-chain storage compatibility, and best-before boundaries before publication.
+/// Enforces configurable donor-declared safety completeness, cold-chain storage compatibility,
+/// preparation age limits, and best-before boundaries before publication.
 /// FoodLoop records donor declarations and does not certify food safety.
 /// </summary>
-public sealed class OfferSafetyPolicy : IOfferSafetyPolicy
+public sealed class OfferSafetyPolicy(IOptions<SafetyValidationOptions> options) : IOfferSafetyPolicy
 {
+    public OfferSafetyPolicy()
+        : this(Microsoft.Extensions.Options.Options.Create(new SafetyValidationOptions()))
+    {
+    }
+
     public OfferSafetyPolicyResult EvaluateForPublish(OfferSafetyPolicyInput input, DateTimeOffset utcNow)
     {
         ArgumentNullException.ThrowIfNull(input);
+        var rules = options.Value;
 
-        if (!input.DonorSafetyAttestationConfirmed)
+        if (rules.RequireDonorSafetyAttestation && !input.DonorSafetyAttestationConfirmed)
         {
             return new OfferSafetyPolicyResult(
                 false,
@@ -28,7 +37,8 @@ public sealed class OfferSafetyPolicy : IOfferSafetyPolicy
                 "Storage condition is required before publishing an offer.");
         }
 
-        if (input.RequiresColdChainByDefault &&
+        if (rules.EnforceColdChainStorageForPerishables &&
+            input.RequiresColdChainByDefault &&
             string.Equals(input.StorageCondition, "Ambient", StringComparison.OrdinalIgnoreCase))
         {
             return new OfferSafetyPolicyResult(
@@ -37,12 +47,43 @@ public sealed class OfferSafetyPolicy : IOfferSafetyPolicy
                 $"Category '{input.CategoryCode}' cannot be stored at Ambient temperature; specify Chilled, Frozen, or HotHeld.");
         }
 
-        if (string.IsNullOrWhiteSpace(input.AllergenInfo))
+        if (rules.RequireAllergenInfo && string.IsNullOrWhiteSpace(input.AllergenInfo))
         {
             return new OfferSafetyPolicyResult(
                 false,
                 "safety.allergen_info_required",
                 "Donor-declared allergen information is required before publishing an offer.");
+        }
+
+        if (rules.RequireHandlingNotesForColdChain &&
+            input.RequiresColdChainByDefault &&
+            string.IsNullOrWhiteSpace(input.HandlingNotes))
+        {
+            return new OfferSafetyPolicyResult(
+                false,
+                "safety.handling_notes_required",
+                "Donor handling instructions are required for cold-chain or hot-held food categories.");
+        }
+
+        var isPreparedMeals = string.Equals(input.CategoryCode, "PREPARED_MEALS", StringComparison.OrdinalIgnoreCase);
+        if (isPreparedMeals)
+        {
+            if (rules.RequirePreparedTimestampForPreparedMeals && !input.PreparedAtUtc.HasValue)
+            {
+                return new OfferSafetyPolicyResult(
+                    false,
+                    "safety.prepared_timestamp_required",
+                    "Preparation timestamp is required for prepared meals.");
+            }
+
+            if (input.PreparedAtUtc.HasValue &&
+                utcNow - input.PreparedAtUtc.Value > TimeSpan.FromHours(rules.MaxPreparedAgeHoursForPreparedMeals))
+            {
+                return new OfferSafetyPolicyResult(
+                    false,
+                    "safety.prepared_age_exceeded",
+                    $"Prepared meals older than {rules.MaxPreparedAgeHoursForPreparedMeals} hours cannot be published.");
+            }
         }
 
         if (!input.BestBeforeUtc.HasValue || input.BestBeforeUtc.Value <= utcNow)
@@ -51,6 +92,15 @@ public sealed class OfferSafetyPolicy : IOfferSafetyPolicy
                 false,
                 "safety.best_before_expired",
                 "Best-before timestamp must be in the future at the time of publication.");
+        }
+
+        if (rules.MinRemainingShelfLifeMinutesAtPublish > 0 &&
+            input.BestBeforeUtc.Value < utcNow.AddMinutes(rules.MinRemainingShelfLifeMinutesAtPublish))
+        {
+            return new OfferSafetyPolicyResult(
+                false,
+                "safety.insufficient_shelf_life",
+                $"Offer must have at least {rules.MinRemainingShelfLifeMinutesAtPublish} minutes of remaining shelf life at publication.");
         }
 
         if (input.PickupWindowEndUtc.HasValue && input.BestBeforeUtc.Value < input.PickupWindowEndUtc.Value)

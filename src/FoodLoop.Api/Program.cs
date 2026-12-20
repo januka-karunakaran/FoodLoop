@@ -55,6 +55,10 @@ builder.Services.AddOffersModule(
     databaseOptions.MaxPoolSize,
     databaseOptions.CommandTimeoutSeconds);
 builder.Services.AddSafetyModule();
+builder.Services.AddOptions<FoodLoop.Modules.Safety.Options.SafetyValidationOptions>()
+    .BindConfiguration(FoodLoop.Modules.Safety.Options.SafetyValidationOptions.SectionName)
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
 
 var jwtOptions = builder.Configuration
     .GetSection(JwtOptions.SectionName)
