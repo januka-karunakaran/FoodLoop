@@ -54,7 +54,10 @@ builder.Services.AddOffersModule(
     databaseOptions.ConnectionString,
     databaseOptions.MaxPoolSize,
     databaseOptions.CommandTimeoutSeconds);
-builder.Services.AddSafetyModule();
+builder.Services.AddSafetyModule(
+    databaseOptions.ConnectionString,
+    databaseOptions.MaxPoolSize,
+    databaseOptions.CommandTimeoutSeconds);
 builder.Services.AddOptions<FoodLoop.Modules.Safety.Options.SafetyValidationOptions>()
     .BindConfiguration(FoodLoop.Modules.Safety.Options.SafetyValidationOptions.SectionName)
     .ValidateDataAnnotations()
