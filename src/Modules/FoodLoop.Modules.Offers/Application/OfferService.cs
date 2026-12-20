@@ -177,6 +177,10 @@ public interface IOfferService
         Guid actorAccountId,
         bool isAdministrator,
         CancellationToken cancellationToken);
+
+    Task<Result<PublicPublishedOfferResponse>> GetPublicOfferAsync(
+        Guid offerId,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -831,6 +835,24 @@ public sealed class OfferService(
             pageSize,
             totalCount,
             totalPages));
+    }
+
+    public async Task<Result<PublicPublishedOfferResponse>> GetPublicOfferAsync(
+        Guid offerId,
+        CancellationToken cancellationToken)
+    {
+        var offer = await dbContext.FoodOffers
+            .AsNoTracking()
+            .SingleOrDefaultAsync(o => o.Id == offerId, cancellationToken);
+
+        if (offer is null ||
+            offer.Status is not (FoodOfferStatus.Published or FoodOfferStatus.PartiallyReserved or FoodOfferStatus.FullyReserved))
+        {
+            return Result.Failure<PublicPublishedOfferResponse>(
+                new Error("offers.not_found", "Published food offer was not found."));
+        }
+
+        return Result.Success(PublicPublishedOfferResponse.FromOffer(offer));
     }
 
     internal static FoodOfferResponse MapResponse(FoodOffer offer) =>

@@ -181,6 +181,16 @@ public static class OffersEndpoints
                 return result.IsFailure ? MapOfferError(result.Error) : Results.Ok(result.Value);
             });
 
+        offers.MapGet("/{offerId:guid}/public", async (
+                Guid offerId,
+                IOfferService offerService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await offerService.GetPublicOfferAsync(offerId, cancellationToken);
+                return result.IsFailure ? MapOfferError(result.Error) : Results.Ok(result.Value);
+            })
+            .AllowAnonymous();
+
         offers.MapGet("/donor/{donorOrganizationId:guid}", async (
                 Guid donorOrganizationId,
                 FoodOfferStatus? status,
