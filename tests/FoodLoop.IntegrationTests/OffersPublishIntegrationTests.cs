@@ -12,6 +12,7 @@ using FoodLoop.Modules.Offers.Persistence;
 using FoodLoop.Modules.Organizations.Application;
 using FoodLoop.Modules.Organizations.Domain;
 using FoodLoop.Modules.Organizations.Persistence;
+using FoodLoop.Modules.Safety.Persistence;
 using FoodLoop.SharedKernel.Contracts;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
@@ -71,6 +72,7 @@ public sealed class OffersPublishIntegrationTests(PostgresContainerFixture fixtu
                 await scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Database.MigrateAsync();
                 await scope.ServiceProvider.GetRequiredService<OrganizationsDbContext>().Database.MigrateAsync();
                 await scope.ServiceProvider.GetRequiredService<OffersDbContext>().Database.MigrateAsync();
+                await scope.ServiceProvider.GetRequiredService<SafetyDbContext>().Database.MigrateAsync();
             }
 
             // Admin setup

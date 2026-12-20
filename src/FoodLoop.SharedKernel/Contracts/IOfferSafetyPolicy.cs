@@ -23,3 +23,15 @@ public interface IOfferSafetyPolicy
 {
     OfferSafetyPolicyResult EvaluateForPublish(OfferSafetyPolicyInput input, DateTimeOffset utcNow);
 }
+
+/// <summary>
+/// Admin-managed category and keyword listing restriction policy evaluated during offer editing and publication.
+/// </summary>
+public interface IOfferListingRestrictionPolicy
+{
+    Task<OfferSafetyPolicyResult> EvaluateListingAsync(
+        string categoryCode,
+        string title,
+        string description,
+        CancellationToken cancellationToken);
+}
