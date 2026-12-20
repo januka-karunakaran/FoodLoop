@@ -227,6 +227,7 @@ var v1 = app.MapGroup("/api/v{version:apiVersion}")
 v1.MapIdentityEndpoints();
 v1.MapOrganizationsEndpoints();
 v1.MapOffersEndpoints();
+v1.MapSafetyEndpoints();
 
 v1.MapGet("/system/info", () => Results.Ok(Result.Success(new
 {
