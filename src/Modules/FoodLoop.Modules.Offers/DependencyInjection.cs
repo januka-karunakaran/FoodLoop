@@ -42,6 +42,8 @@ public static class DependencyInjection
         services.AddScoped<IOfferAuditLogger, OfferAuditLogger>();
         services.AddScoped<IOfferReferenceDataService, OfferReferenceDataService>();
         services.AddScoped<IOfferService, OfferService>();
+        services.AddOptions<OfferPhotoUploadOptions>();
+        services.AddScoped<IOfferPhotoService, OfferPhotoService>();
 
         return services;
     }
