@@ -18,6 +18,8 @@ public sealed class OffersDbContext(DbContextOptions<OffersDbContext> options) :
 
     public DbSet<OfferAuditRecord> OfferAuditRecords => Set<OfferAuditRecord>();
 
+    public DbSet<OfferPhoto> OfferPhotos => Set<OfferPhoto>();
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         EnsureAuditRecordsAreAppendOnly();
@@ -153,6 +155,34 @@ public sealed class OffersDbContext(DbContextOptions<OffersDbContext> options) :
 
             entity.HasIndex(e => new { e.OfferId, e.OccurredAtUtc })
                 .HasDatabaseName("ix_offer_audit_records_offer_occurred");
+        });
+
+        modelBuilder.Entity<OfferPhoto>(entity =>
+        {
+            entity.ToTable("offer_photos", Schema);
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.OfferId).IsRequired();
+            entity.Property(e => e.DonorOrganizationId).IsRequired();
+            entity.Property(e => e.UploadedByAccountId).IsRequired();
+            entity.Property(e => e.ObjectKey).HasMaxLength(256).IsRequired();
+            entity.Property(e => e.OriginalFileName).HasMaxLength(255).IsRequired();
+            entity.Property(e => e.ContentType).HasMaxLength(64).IsRequired();
+            entity.Property(e => e.SizeBytes).IsRequired();
+            entity.Property(e => e.Sha256Hex).HasMaxLength(64).IsRequired();
+            entity.Property(e => e.CreatedAtUtc).IsRequired();
+            entity.Property(e => e.DeletedAtUtc);
+
+            entity.HasOne<FoodOffer>()
+                .WithMany()
+                .HasForeignKey(e => e.OfferId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(e => e.ObjectKey)
+                .IsUnique()
+                .HasDatabaseName("ix_offer_photos_object_key");
+
+            entity.HasIndex(e => new { e.OfferId, e.DeletedAtUtc })
+                .HasDatabaseName("ix_offer_photos_offer_deleted");
         });
     }
 }

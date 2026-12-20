@@ -216,6 +216,55 @@ public static class OffersEndpoints
                 return result.IsFailure ? MapOfferError(result.Error) : Results.Ok(result.Value);
             });
 
+        offers.MapPost("/{offerId:guid}/photos", async (
+                Guid offerId,
+                IFormFile? file,
+                ClaimsPrincipal user,
+                IOfferPhotoService photoService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                if (file is null)
+                {
+                    return Results.Problem(
+                        title: "Photo file is required.",
+                        statusCode: StatusCodes.Status400BadRequest,
+                        type: "https://httpstatuses.io/400",
+                        extensions: new Dictionary<string, object?> { ["code"] = "offers.photo_required" });
+                }
+
+                await using var stream = file.OpenReadStream();
+                var result = await photoService.UploadAsync(
+                    offerId,
+                    accountId,
+                    file.FileName,
+                    file.ContentType,
+                    stream,
+                    cancellationToken);
+
+                if (result.IsFailure)
+                {
+                    return MapOfferError(result.Error);
+                }
+
+                return Results.Created($"/api/v1/offers/{offerId}/photos/{result.Value.Id}", result.Value);
+            })
+            .DisableAntiforgery();
+
+        offers.MapGet("/{offerId:guid}/photos", async (
+                Guid offerId,
+                IOfferPhotoService photoService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await photoService.ListMetadataAsync(offerId, cancellationToken);
+                return result.IsFailure ? MapOfferError(result.Error) : Results.Ok(result.Value);
+            })
+            .AllowAnonymous();
+
         return v1;
     }
 
@@ -232,8 +281,8 @@ public static class OffersEndpoints
         var statusCode = error.Code switch
         {
             "offers.not_found" or "offers.organization_not_found" => StatusCodes.Status404NotFound,
-            "offers.forbidden" or "offers.donor_not_verified_or_suspended" => StatusCodes.Status403Forbidden,
-            "offers.conflict" or "offers.invalid_transition" or "offers.safety_policy_unwired" => StatusCodes.Status409Conflict,
+            "offers.forbidden" or "offers.photo_forbidden" or "offers.donor_not_verified_or_suspended" => StatusCodes.Status403Forbidden,
+            "offers.conflict" or "offers.invalid_transition" or "offers.safety_policy_unwired" or "offers.photo_limit_exceeded" => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest
         };
 

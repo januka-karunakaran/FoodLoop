@@ -388,7 +388,72 @@ namespace FoodLoop.Modules.Offers.Persistence.Migrations
                     b.ToTable("offer_audit_records", "offers");
                 });
 
+            modelBuilder.Entity("FoodLoop.Modules.Offers.Domain.OfferPhoto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DonorOrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ObjectKey")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid>("OfferId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OriginalFileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("Sha256Hex")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("UploadedByAccountId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ObjectKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_offer_photos_object_key");
+
+                    b.HasIndex("OfferId", "DeletedAtUtc")
+                        .HasDatabaseName("ix_offer_photos_offer_deleted");
+
+                    b.ToTable("offer_photos", "offers");
+                });
+
             modelBuilder.Entity("FoodLoop.Modules.Offers.Domain.OfferAuditRecord", b =>
+                {
+                    b.HasOne("FoodLoop.Modules.Offers.Domain.FoodOffer", null)
+                        .WithMany()
+                        .HasForeignKey("OfferId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FoodLoop.Modules.Offers.Domain.OfferPhoto", b =>
                 {
                     b.HasOne("FoodLoop.Modules.Offers.Domain.FoodOffer", null)
                         .WithMany()
