@@ -1,0 +1,146 @@
+namespace FoodLoop.Modules.Claims.Domain;
+
+public enum ClaimStatus
+{
+    Reserved = 1,
+    PickupInProgress = 2,
+    Collected = 3,
+    CancelledByRecipient = 4,
+    CancelledByDonor = 5,
+    Expired = 6
+}
+
+/// <summary>
+/// Represents a recipient organization's claim against a surplus food offer with explicit deadlines and audit fields.
+/// </summary>
+public sealed class Claim
+{
+    public const int QuantityScale = 3;
+    public const int MaxUnitCodeLength = 64;
+    public const int MaxIdempotencyKeyLength = 128;
+    public const int MaxFingerprintLength = 64;
+    public const int MaxCancellationReasonLength = 500;
+
+    public Guid Id { get; private set; }
+    public Guid OfferId { get; private set; }
+    public Guid DonorOrganizationId { get; private set; }
+    public Guid RecipientOrganizationId { get; private set; }
+    public Guid ClaimedByAccountId { get; private set; }
+    public ClaimStatus Status { get; private set; }
+    public decimal ClaimedQuantity { get; private set; }
+    public string UnitCode { get; private set; } = string.Empty;
+    public DateTimeOffset PickupDeadlineUtc { get; private set; }
+    public DateTimeOffset HoldExpiresAtUtc { get; private set; }
+    public string? IdempotencyKey { get; private set; }
+    public string? PayloadFingerprint { get; private set; }
+    public string? CancellationReason { get; private set; }
+    public DateTimeOffset? CancelledAtUtc { get; private set; }
+    public DateTimeOffset? CollectedAtUtc { get; private set; }
+    public long ConcurrencyVersion { get; private set; }
+    public DateTimeOffset CreatedAtUtc { get; private set; }
+    public DateTimeOffset UpdatedAtUtc { get; private set; }
+    public Guid CreatedByAccountId { get; private set; }
+    public Guid UpdatedByAccountId { get; private set; }
+
+    private Claim()
+    {
+    }
+
+    public static Claim CreateReserved(
+        Guid offerId,
+        Guid donorOrganizationId,
+        Guid recipientOrganizationId,
+        Guid claimedByAccountId,
+        decimal claimedQuantity,
+        string unitCode,
+        DateTimeOffset pickupDeadlineUtc,
+        DateTimeOffset holdExpiresAtUtc,
+        string? idempotencyKey,
+        string? payloadFingerprint,
+        DateTimeOffset utcNow)
+    {
+        if (offerId == Guid.Empty)
+        {
+            throw new ArgumentException("OfferId is required.", nameof(offerId));
+        }
+
+        if (donorOrganizationId == Guid.Empty)
+        {
+            throw new ArgumentException("DonorOrganizationId is required.", nameof(donorOrganizationId));
+        }
+
+        if (recipientOrganizationId == Guid.Empty)
+        {
+            throw new ArgumentException("RecipientOrganizationId is required.", nameof(recipientOrganizationId));
+        }
+
+        if (claimedByAccountId == Guid.Empty)
+        {
+            throw new ArgumentException("ClaimedByAccountId is required.", nameof(claimedByAccountId));
+        }
+
+        if (claimedQuantity <= 0m || decimal.Round(claimedQuantity, QuantityScale) != claimedQuantity)
+        {
+            throw new ArgumentOutOfRangeException(nameof(claimedQuantity), "Claimed quantity must be positive with at most 3 decimal places.");
+        }
+
+        if (string.IsNullOrWhiteSpace(unitCode))
+        {
+            throw new ArgumentException("UnitCode is required.", nameof(unitCode));
+        }
+
+        if (holdExpiresAtUtc > pickupDeadlineUtc)
+        {
+            throw new ArgumentException("Hold expiry cannot exceed pickup deadline.", nameof(holdExpiresAtUtc));
+        }
+
+        if (holdExpiresAtUtc <= utcNow)
+        {
+            throw new ArgumentException("Hold expiry must be in the future.", nameof(holdExpiresAtUtc));
+        }
+
+        return new Claim
+        {
+            Id = Guid.NewGuid(),
+            OfferId = offerId,
+            DonorOrganizationId = donorOrganizationId,
+            RecipientOrganizationId = recipientOrganizationId,
+            ClaimedByAccountId = claimedByAccountId,
+            Status = ClaimStatus.Reserved,
+            ClaimedQuantity = claimedQuantity,
+            UnitCode = unitCode.Trim(),
+            PickupDeadlineUtc = pickupDeadlineUtc,
+            HoldExpiresAtUtc = holdExpiresAtUtc,
+            IdempotencyKey = string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim(),
+            PayloadFingerprint = string.IsNullOrWhiteSpace(payloadFingerprint) ? null : payloadFingerprint.Trim(),
+            ConcurrencyVersion = 1,
+            CreatedAtUtc = utcNow,
+            UpdatedAtUtc = utcNow,
+            CreatedByAccountId = claimedByAccountId,
+            UpdatedByAccountId = claimedByAccountId
+        };
+    }
+
+    public void Touch(Guid actorAccountId, DateTimeOffset utcNow)
+    {
+        UpdatedByAccountId = actorAccountId;
+        UpdatedAtUtc = utcNow;
+        ConcurrencyVersion++;
+    }
+
+    internal void SetStatus(ClaimStatus newStatus, Guid actorAccountId, DateTimeOffset utcNow, string? reason = null)
+    {
+        Status = newStatus;
+        if (newStatus is ClaimStatus.CancelledByRecipient or ClaimStatus.CancelledByDonor)
+        {
+            CancellationReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+            CancelledAtUtc = utcNow;
+        }
+        else if (newStatus == ClaimStatus.Collected)
+        {
+            CollectedAtUtc = utcNow;
+        }
+
+        Touch(actorAccountId, utcNow);
+    }
+}
