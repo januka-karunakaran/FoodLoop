@@ -265,6 +265,46 @@ public static class OffersEndpoints
             })
             .AllowAnonymous();
 
+        offers.MapGet("/{offerId:guid}/photos/{photoId:guid}", async (
+                Guid offerId,
+                Guid photoId,
+                ClaimsPrincipal user,
+                HttpContext httpContext,
+                IOfferPhotoService photoService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var isAdmin = user.IsInRole(PlatformRole.Administrator.ToString());
+                var result = await photoService.GetPhotoContentAsync(offerId, photoId, accountId, isAdmin, cancellationToken);
+                if (result.IsFailure)
+                {
+                    return MapOfferError(result.Error);
+                }
+
+                httpContext.Response.Headers.CacheControl = "private, no-store";
+                return Results.Stream(result.Value.Content, result.Value.ContentType);
+            });
+
+        offers.MapDelete("/{offerId:guid}/photos/{photoId:guid}", async (
+                Guid offerId,
+                Guid photoId,
+                ClaimsPrincipal user,
+                IOfferPhotoService photoService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await photoService.DeletePhotoAsync(offerId, photoId, accountId, cancellationToken);
+                return result.IsFailure ? MapOfferError(result.Error) : Results.NoContent();
+            });
+
         return v1;
     }
 
@@ -280,9 +320,10 @@ public static class OffersEndpoints
     {
         var statusCode = error.Code switch
         {
-            "offers.not_found" or "offers.organization_not_found" => StatusCodes.Status404NotFound,
-            "offers.forbidden" or "offers.photo_forbidden" or "offers.donor_not_verified_or_suspended" => StatusCodes.Status403Forbidden,
+            "offers.not_found" or "offers.organization_not_found" or "offers.photo_not_found" or "offers.photo_blob_missing" => StatusCodes.Status404NotFound,
+            "offers.forbidden" or "offers.photo_forbidden" or "offers.photo_key_isolation_violation" or "offers.donor_not_verified_or_suspended" => StatusCodes.Status403Forbidden,
             "offers.conflict" or "offers.invalid_transition" or "offers.safety_policy_unwired" or "offers.photo_limit_exceeded" => StatusCodes.Status409Conflict,
+            "offers.photo_storage_unavailable" or "offers.photo_storage_delete_failed" => StatusCodes.Status503ServiceUnavailable,
             _ => StatusCodes.Status400BadRequest
         };
 

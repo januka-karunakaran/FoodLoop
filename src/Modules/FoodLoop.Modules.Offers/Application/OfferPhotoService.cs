@@ -29,6 +29,21 @@ public interface IOfferPhotoService
     Task<Result<IReadOnlyList<OfferPhotoMetadataResponse>>> ListMetadataAsync(
         Guid offerId,
         CancellationToken cancellationToken);
+
+    Task<Result<StoredObjectContent>> GetPhotoContentAsync(
+        Guid offerId,
+        Guid photoId,
+        Guid actorAccountId,
+        bool isAdmin,
+        CancellationToken cancellationToken);
+
+    Task<Result> DeletePhotoAsync(
+        Guid offerId,
+        Guid photoId,
+        Guid actorAccountId,
+        CancellationToken cancellationToken);
+
+    Task<int> CleanupDeletedPhotosAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -152,6 +167,173 @@ public sealed class OfferPhotoService(
             .ToListAsync(cancellationToken);
 
         return Result.Success<IReadOnlyList<OfferPhotoMetadataResponse>>(photos);
+    }
+
+    public async Task<Result<StoredObjectContent>> GetPhotoContentAsync(
+        Guid offerId,
+        Guid photoId,
+        Guid actorAccountId,
+        bool isAdmin,
+        CancellationToken cancellationToken)
+    {
+        var offer = await dbContext.FoodOffers
+            .AsNoTracking()
+            .FirstOrDefaultAsync(o => o.Id == offerId, cancellationToken);
+        if (offer is null)
+        {
+            return Result.Failure<StoredObjectContent>(
+                new Error("offers.not_found", $"Offer '{offerId}' was not found."));
+        }
+
+        if (!isAdmin && offer.Status is not (FoodOfferStatus.Published or FoodOfferStatus.PartiallyReserved or FoodOfferStatus.FullyReserved))
+        {
+            var access = await donorOrganizationGuard.CheckDraftAccessAsync(
+                offer.DonorOrganizationId,
+                actorAccountId,
+                cancellationToken);
+            if (access.Status != DonorOfferAccessStatus.Allowed)
+            {
+                return Result.Failure<StoredObjectContent>(
+                    new Error("offers.photo_forbidden", "Only the owning donor organization or administrators can access non-public offer photos."));
+            }
+        }
+
+        var photo = await dbContext.OfferPhotos
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == photoId && p.OfferId == offerId && p.DeletedAtUtc == null, cancellationToken);
+        if (photo is null)
+        {
+            return Result.Failure<StoredObjectContent>(
+                new Error("offers.photo_not_found", $"Photo '{photoId}' was not found for offer '{offerId}'."));
+        }
+
+        var expectedPrefix = $"offers/{offerId:N}/photos/";
+        if (!photo.ObjectKey.StartsWith(expectedPrefix, StringComparison.Ordinal))
+        {
+            return Result.Failure<StoredObjectContent>(
+                new Error("offers.photo_key_isolation_violation", "Photo object key does not match the expected offer scope."));
+        }
+
+        StoredObjectContent? stored;
+        try
+        {
+            stored = await objectStorage.GetPrivateObjectAsync(photo.ObjectKey, cancellationToken);
+        }
+        catch (Exception)
+        {
+            return Result.Failure<StoredObjectContent>(
+                new Error("offers.photo_storage_unavailable", "Unable to retrieve photo from private storage."));
+        }
+
+        if (stored is null)
+        {
+            return Result.Failure<StoredObjectContent>(
+                new Error("offers.photo_blob_missing", "Photo binary object is missing from private storage."));
+        }
+
+        return Result.Success(stored);
+    }
+
+    public async Task<Result> DeletePhotoAsync(
+        Guid offerId,
+        Guid photoId,
+        Guid actorAccountId,
+        CancellationToken cancellationToken)
+    {
+        var offer = await dbContext.FoodOffers
+            .FirstOrDefaultAsync(o => o.Id == offerId, cancellationToken);
+        if (offer is null)
+        {
+            return Result.Failure(
+                new Error("offers.not_found", $"Offer '{offerId}' was not found."));
+        }
+
+        var access = await donorOrganizationGuard.CheckDraftAccessAsync(
+            offer.DonorOrganizationId,
+            actorAccountId,
+            cancellationToken);
+        if (access.Status != DonorOfferAccessStatus.Allowed)
+        {
+            return Result.Failure(
+                new Error("offers.photo_forbidden", access.FailureReason ?? "Only active members of the owning donor organization can delete offer photos."));
+        }
+
+        var photo = await dbContext.OfferPhotos
+            .FirstOrDefaultAsync(p => p.Id == photoId && p.OfferId == offerId && p.DeletedAtUtc == null, cancellationToken);
+        if (photo is null)
+        {
+            return Result.Failure(
+                new Error("offers.photo_not_found", $"Photo '{photoId}' was not found for offer '{offerId}'."));
+        }
+
+        var expectedPrefix = $"offers/{offerId:N}/photos/";
+        if (!photo.ObjectKey.StartsWith(expectedPrefix, StringComparison.Ordinal))
+        {
+            return Result.Failure(
+                new Error("offers.photo_key_isolation_violation", "Photo object key does not match the expected offer scope."));
+        }
+
+        var now = timeProvider.GetUtcNow();
+        photo.MarkDeleted(now);
+        auditLogger.Record(
+            offer,
+            actorAccountId,
+            OfferAuditEventType.DraftUpdated,
+            offer.Status,
+            offer.TotalQuantity,
+            offer.ReservedQuantity,
+            $"Marked offer photo {photo.Id:N} for deletion.");
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        try
+        {
+            await objectStorage.DeletePrivateObjectAsync(photo.ObjectKey, cancellationToken);
+        }
+        catch (Exception)
+        {
+            return Result.Failure(
+                new Error("offers.photo_storage_delete_failed", "Photo metadata marked deleted, but physical object cleanup failed and will be retried."));
+        }
+
+        return Result.Success();
+    }
+
+    public async Task<int> CleanupDeletedPhotosAsync(CancellationToken cancellationToken)
+    {
+        var pending = await dbContext.OfferPhotos
+            .Where(p => p.DeletedAtUtc != null)
+            .OrderBy(p => p.DeletedAtUtc)
+            .Take(100)
+            .ToListAsync(cancellationToken);
+
+        var cleanedCount = 0;
+        foreach (var photo in pending)
+        {
+            var expectedPrefix = $"offers/{photo.OfferId:N}/photos/";
+            if (!photo.ObjectKey.StartsWith(expectedPrefix, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            try
+            {
+                await objectStorage.DeletePrivateObjectAsync(photo.ObjectKey, cancellationToken);
+                dbContext.OfferPhotos.Remove(photo);
+                cleanedCount++;
+            }
+            catch (Exception)
+            {
+                // Leave row marked deleted so subsequent cleanup pass can retry.
+            }
+        }
+
+        if (cleanedCount > 0)
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return cleanedCount;
     }
 
     private static OfferPhotoMetadataResponse ToResponse(OfferPhoto photo)
