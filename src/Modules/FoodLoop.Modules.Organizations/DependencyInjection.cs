@@ -48,6 +48,7 @@ public static class DependencyInjection
         services.AddScoped<IOrganizationInvitationService, OrganizationInvitationService>();
         services.AddScoped<IOrganizationPermissionResolver, OrganizationPermissionResolver>();
         services.AddScoped<IDonorOrganizationGuard, DonorOrganizationGuard>();
+        services.AddScoped<IRecipientOrganizationGuard, RecipientOrganizationGuard>();
 
         return services;
     }
