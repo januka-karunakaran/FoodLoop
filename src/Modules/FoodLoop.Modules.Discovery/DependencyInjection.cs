@@ -38,6 +38,7 @@ public static class DependencyInjection
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IRecipientServiceAreaService, RecipientServiceAreaService>();
+        services.AddScoped<IOfferDiscoveryService, OfferDiscoveryService>();
 
         return services;
     }
