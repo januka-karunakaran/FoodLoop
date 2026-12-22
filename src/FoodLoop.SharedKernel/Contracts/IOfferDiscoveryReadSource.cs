@@ -27,11 +27,20 @@ public sealed record OfferDiscoveryCandidate(
     double? DistanceMeters);
 
 /// <summary>
+/// Bounded geospatial and filter parameters for offer discovery.
+/// </summary>
+public sealed record OfferDiscoveryQuery(
+    double? Latitude = null,
+    double? Longitude = null,
+    double? RadiusMeters = null);
+
+/// <summary>
 /// Cross-module read contract allowing Discovery to query discoverable offers without direct module coupling.
 /// </summary>
 public interface IOfferDiscoveryReadSource
 {
     Task<IReadOnlyList<OfferDiscoveryCandidate>> QueryDiscoverableCandidatesAsync(
+        OfferDiscoveryQuery query,
         DateTimeOffset utcNow,
         CancellationToken cancellationToken);
 }

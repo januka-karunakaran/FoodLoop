@@ -2,37 +2,56 @@ using FoodLoop.Modules.Offers.Domain;
 using FoodLoop.Modules.Offers.Persistence;
 using FoodLoop.SharedKernel.Contracts;
 using Microsoft.EntityFrameworkCore;
+using NetTopologySuite.Geometries;
 
 namespace FoodLoop.Modules.Offers.Application;
 
 /// <summary>
-/// Queries discoverable surplus food offers from the Offers schema while masking private pickup addresses and creator IDs.
+/// Queries discoverable surplus food offers from the Offers schema using PostGIS spatial predicates while masking private pickup addresses.
 /// </summary>
 public sealed class OfferDiscoveryReadSource(OffersDbContext dbContext) : IOfferDiscoveryReadSource
 {
     public async Task<IReadOnlyList<OfferDiscoveryCandidate>> QueryDiscoverableCandidatesAsync(
+        OfferDiscoveryQuery query,
         DateTimeOffset utcNow,
         CancellationToken cancellationToken)
     {
-        var rows = await dbContext.FoodOffers
+        ArgumentNullException.ThrowIfNull(query);
+
+        var baseQuery = dbContext.FoodOffers
             .AsNoTracking()
             .Where(o => o.Status == FoodOfferStatus.Published || o.Status == FoodOfferStatus.PartiallyReserved)
             .Where(o => (o.TotalQuantity - o.ReservedQuantity - o.CollectedQuantity) > 0m)
             .Where(o => o.ExpiresAtUtc != null && o.ExpiresAtUtc > utcNow)
             .Where(o => o.PickupWindowEndUtc != null && o.PickupWindowEndUtc > utcNow)
             .Where(o => o.BestBeforeUtc == null || o.BestBeforeUtc > utcNow)
-            .Where(o => o.DonorSafetyAttestationConfirmed)
+            .Where(o => o.DonorSafetyAttestationConfirmed);
+
+        Point? origin = null;
+        if (query.Latitude.HasValue && query.Longitude.HasValue)
+        {
+            origin = new Point(query.Longitude.Value, query.Latitude.Value) { SRID = 4326 };
+            if (query.RadiusMeters.HasValue)
+            {
+                var radius = query.RadiusMeters.Value;
+                baseQuery = baseQuery.Where(o =>
+                    o.PickupLocation != null && o.PickupLocation.IsWithinDistance(origin, radius));
+            }
+        }
+
+        var rows = await baseQuery
             .OrderBy(o => o.ExpiresAtUtc)
             .ThenBy(o => o.Id)
-            .Select(o => new OfferDiscoveryCandidate(
+            .Select(o => new
+            {
                 o.Id,
                 o.DonorOrganizationId,
                 o.Title,
                 o.Description,
-                o.Category.ToString(),
-                o.Unit.ToString(),
-                o.Status.ToString(),
-                o.TotalQuantity - o.ReservedQuantity - o.CollectedQuantity,
+                CategoryCode = o.Category.ToString(),
+                UnitCode = o.Unit.ToString(),
+                Status = o.Status.ToString(),
+                AvailableQuantity = o.TotalQuantity - o.ReservedQuantity - o.CollectedQuantity,
                 o.PickupWindowStartUtc,
                 o.PickupWindowEndUtc,
                 o.ExpiresAtUtc,
@@ -40,14 +59,42 @@ public sealed class OfferDiscoveryReadSource(OffersDbContext dbContext) : IOffer
                 o.PickupDistrict,
                 o.PickupLatitude,
                 o.PickupLongitude,
-                o.StorageCondition.HasValue ? o.StorageCondition.Value.ToString() : null,
+                StorageCondition = o.StorageCondition.HasValue ? o.StorageCondition.Value.ToString() : null,
                 o.AllergenInfo,
                 o.PreparedAtUtc,
                 o.BestBeforeUtc,
                 o.DonorSafetyAttestationConfirmed,
-                null))
+                RawDistanceMeters = origin != null && o.PickupLocation != null
+                    ? (double?)o.PickupLocation.Distance(origin)
+                    : null
+            })
             .ToListAsync(cancellationToken);
 
-        return rows;
+        return rows
+            .Select(r => new OfferDiscoveryCandidate(
+                r.Id,
+                r.DonorOrganizationId,
+                r.Title,
+                r.Description,
+                r.CategoryCode,
+                r.UnitCode,
+                r.Status,
+                r.AvailableQuantity,
+                r.PickupWindowStartUtc,
+                r.PickupWindowEndUtc,
+                r.ExpiresAtUtc,
+                r.PickupCity,
+                r.PickupDistrict,
+                r.PickupLatitude,
+                r.PickupLongitude,
+                r.StorageCondition,
+                r.AllergenInfo,
+                r.PreparedAtUtc,
+                r.BestBeforeUtc,
+                r.DonorSafetyAttestationConfirmed,
+                r.RawDistanceMeters.HasValue
+                    ? Math.Round(r.RawDistanceMeters.Value / 50.0, MidpointRounding.AwayFromZero) * 50.0
+                    : null))
+            .ToList();
     }
 }
