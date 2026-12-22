@@ -35,6 +35,7 @@ public static class DependencyInjection
         });
 
         services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<IClaimReservationRepository, ClaimReservationRepository>();
 
         return services;
     }
