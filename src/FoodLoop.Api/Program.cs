@@ -60,6 +60,10 @@ builder.Services.AddSafetyModule(
     databaseOptions.ConnectionString,
     databaseOptions.MaxPoolSize,
     databaseOptions.CommandTimeoutSeconds);
+builder.Services.AddDiscoveryModule(
+    databaseOptions.ConnectionString,
+    databaseOptions.MaxPoolSize,
+    databaseOptions.CommandTimeoutSeconds);
 builder.Services.AddOptions<FoodLoop.Modules.Safety.Options.SafetyValidationOptions>()
     .BindConfiguration(FoodLoop.Modules.Safety.Options.SafetyValidationOptions.SectionName)
     .ValidateDataAnnotations()
@@ -237,6 +241,7 @@ v1.MapIdentityEndpoints();
 v1.MapOrganizationsEndpoints();
 v1.MapOffersEndpoints();
 v1.MapSafetyEndpoints();
+v1.MapDiscoveryEndpoints();
 
 v1.MapGet("/system/info", () => Results.Ok(Result.Success(new
 {
