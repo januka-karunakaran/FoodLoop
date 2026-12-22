@@ -22,6 +22,55 @@ namespace FoodLoop.Modules.Safety.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("FoodLoop.Modules.Safety.Domain.OfferTraceLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ClaimId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ClaimLinkedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CollectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("CollectionLinkedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DonorBatchReference")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid>("DonorOrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OfferId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TraceCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OfferId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_offer_trace_links_offer_id");
+
+                    b.HasIndex("TraceCode")
+                        .IsUnique()
+                        .HasDatabaseName("ix_offer_trace_links_trace_code");
+
+                    b.ToTable("offer_trace_links", "safety");
+                });
+
             modelBuilder.Entity("FoodLoop.Modules.Safety.Domain.SafetyListingPolicyRule", b =>
                 {
                     b.Property<Guid>("Id")
@@ -77,6 +126,46 @@ namespace FoodLoop.Modules.Safety.Persistence.Migrations
                     b.HasKey("Key");
 
                     b.ToTable("safety_policy_settings", "safety");
+                });
+
+            modelBuilder.Entity("FoodLoop.Modules.Safety.Domain.SafetyTraceEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ActorAccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ReferenceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TraceLinkId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TraceLinkId", "OccurredAtUtc")
+                        .HasDatabaseName("ix_safety_trace_events_link_occurred");
+
+                    b.ToTable("safety_trace_events", "safety");
+                });
+
+            modelBuilder.Entity("FoodLoop.Modules.Safety.Domain.SafetyTraceEvent", b =>
+                {
+                    b.HasOne("FoodLoop.Modules.Safety.Domain.OfferTraceLink", null)
+                        .WithMany()
+                        .HasForeignKey("TraceLinkId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }
