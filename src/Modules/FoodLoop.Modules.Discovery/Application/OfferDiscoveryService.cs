@@ -19,12 +19,21 @@ public sealed record DiscoverOffersRequest(
     bool IncludeUnknownAllergenDisclosures = false,
     DateTimeOffset? PickupAfterUtc = null,
     DateTimeOffset? PickupBeforeUtc = null,
-    string? StorageCondition = null);
+    string? StorageCondition = null,
+    DiscoverySortBy SortBy = DiscoverySortBy.ExpiryAsc,
+    int Page = 1,
+    int PageSize = 20);
 
 public sealed record DiscoverOffersResponse(
     Guid RecipientOrganizationId,
     IReadOnlyList<OfferDiscoveryCandidate> Items,
     int TotalCount,
+    int Page,
+    int PageSize,
+    int TotalPages,
+    bool HasPreviousPage,
+    bool HasNextPage,
+    DiscoverySortBy SortBy,
     DateTimeOffset EvaluatedAtUtc);
 
 public interface IOfferDiscoveryService
@@ -45,6 +54,7 @@ public sealed class OfferDiscoveryService(
     TimeProvider timeProvider) : IOfferDiscoveryService
 {
     public const double DefaultServiceAreaRadiusMeters = 25_000d;
+    public const int MaxPageSize = 100;
 
     public async Task<Result<DiscoverOffersResponse>> DiscoverAsync(
         DiscoverOffersRequest request,
@@ -52,6 +62,13 @@ public sealed class OfferDiscoveryService(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        if (request.Page < 1 || request.PageSize < 1 || request.PageSize > MaxPageSize)
+        {
+            return Result.Failure<DiscoverOffersResponse>(new Error(
+                "discovery.invalid_pagination",
+                $"Page must be >= 1 and PageSize must be between 1 and {MaxPageSize}."));
+        }
 
         var access = await recipientGuard.CheckDiscoveryAccessAsync(
             request.RecipientOrganizationId,
@@ -78,20 +95,33 @@ public sealed class OfferDiscoveryService(
 
         var now = timeProvider.GetUtcNow();
         var candidates = await offerReadSource.QueryDiscoverableCandidatesAsync(queryResult.Value, now, cancellationToken);
-        var visible = candidates
+        var filtered = candidates
             .Where(c => OfferVisibilityPolicy.IsVisible(c, now))
             .Where(c => OfferDietaryAndTimeFilter.Matches(
                 c,
                 request.ExcludeAllergen,
                 request.IncludeUnknownAllergenDisclosures,
                 request.PickupAfterUtc,
-                request.PickupBeforeUtc))
+                request.PickupBeforeUtc));
+
+        var sorted = OfferDiscoverySorter.Sort(filtered, request.SortBy);
+        var totalCount = sorted.Count;
+        var totalPages = totalCount == 0 ? 0 : (int)Math.Ceiling(totalCount / (double)request.PageSize);
+        var pageItems = sorted
+            .Skip((request.Page - 1) * request.PageSize)
+            .Take(request.PageSize)
             .ToList();
 
         return Result.Success(new DiscoverOffersResponse(
             request.RecipientOrganizationId,
-            visible,
-            visible.Count,
+            pageItems,
+            totalCount,
+            request.Page,
+            request.PageSize,
+            totalPages,
+            request.Page > 1,
+            request.Page < totalPages,
+            request.SortBy,
             now));
     }
 

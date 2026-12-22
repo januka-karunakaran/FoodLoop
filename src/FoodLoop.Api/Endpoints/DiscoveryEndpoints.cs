@@ -54,6 +54,9 @@ public static class DiscoveryEndpoints
                 DateTimeOffset? pickupAfterUtc,
                 DateTimeOffset? pickupBeforeUtc,
                 string? storageCondition,
+                DiscoverySortBy? sortBy,
+                int? page,
+                int? pageSize,
                 ClaimsPrincipal user,
                 IOfferDiscoveryService discoveryService,
                 CancellationToken cancellationToken) =>
@@ -77,7 +80,10 @@ public static class DiscoveryEndpoints
                         includeUnknownAllergenDisclosures ?? false,
                         pickupAfterUtc,
                         pickupBeforeUtc,
-                        storageCondition),
+                        storageCondition,
+                        sortBy ?? DiscoverySortBy.ExpiryAsc,
+                        page ?? 1,
+                        pageSize ?? 20),
                     accountId,
                     cancellationToken);
                 return result.IsFailure ? MapDiscoveryError(result.Error) : Results.Ok(result.Value);
