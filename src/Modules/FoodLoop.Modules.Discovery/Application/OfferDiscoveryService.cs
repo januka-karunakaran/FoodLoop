@@ -22,7 +22,8 @@ public sealed record DiscoverOffersRequest(
     string? StorageCondition = null,
     DiscoverySortBy SortBy = DiscoverySortBy.ExpiryAsc,
     int Page = 1,
-    int PageSize = 20);
+    int PageSize = 20,
+    decimal? RecipientCapacityUnits = null);
 
 public sealed record DiscoverOffersResponse(
     Guid RecipientOrganizationId,
@@ -104,7 +105,13 @@ public sealed class OfferDiscoveryService(
                 request.PickupAfterUtc,
                 request.PickupBeforeUtc));
 
-        var sorted = OfferDiscoverySorter.Sort(filtered, request.SortBy);
+        var sorted = request.SortBy == DiscoverySortBy.BestMatch
+            ? OfferDiscoveryRanker.Rank(
+                filtered,
+                now,
+                queryResult.Value.RadiusMeters ?? DefaultServiceAreaRadiusMeters,
+                request.RecipientCapacityUnits)
+            : OfferDiscoverySorter.Sort(filtered, request.SortBy);
         var totalCount = sorted.Count;
         var totalPages = totalCount == 0 ? 0 : (int)Math.Ceiling(totalCount / (double)request.PageSize);
         var pageItems = sorted

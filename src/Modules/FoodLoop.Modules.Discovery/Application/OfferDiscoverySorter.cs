@@ -6,7 +6,8 @@ public enum DiscoverySortBy
 {
     ExpiryAsc = 0,
     DistanceAsc = 1,
-    QuantityDesc = 2
+    QuantityDesc = 2,
+    BestMatch = 3
 }
 
 /// <summary>
