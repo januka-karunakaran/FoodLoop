@@ -1,0 +1,41 @@
+using FoodLoop.Modules.Claims.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
+
+namespace FoodLoop.Modules.Claims;
+
+/// <summary>
+/// Dependency injection registration for the Claims module.
+/// </summary>
+public static class DependencyInjection
+{
+    public static IServiceCollection AddClaimsModule(
+        this IServiceCollection services,
+        string connectionString,
+        int maxPoolSize = 50,
+        int commandTimeoutSeconds = 30)
+    {
+        var csBuilder = new NpgsqlConnectionStringBuilder(connectionString)
+        {
+            MaxPoolSize = maxPoolSize
+        };
+
+        services.AddDbContext<ClaimsDbContext>(options =>
+        {
+            options.UseNpgsql(
+                csBuilder.ConnectionString,
+                npgsql =>
+                {
+                    npgsql.CommandTimeout(commandTimeoutSeconds);
+                    npgsql.MigrationsAssembly(typeof(ClaimsDbContext).Assembly.FullName);
+                    npgsql.MigrationsHistoryTable("__EFMigrationsHistory", ClaimsDbContext.Schema);
+                });
+        });
+
+        services.TryAddSingleton(TimeProvider.System);
+
+        return services;
+    }
+}
