@@ -63,6 +63,24 @@ public sealed class OfferDiscoveryReadSource(OffersDbContext dbContext) : IOffer
             baseQuery = baseQuery.Where(o => (o.TotalQuantity - o.ReservedQuantity - o.CollectedQuantity) <= maxQty);
         }
 
+        if (query.PickupAfterUtc.HasValue)
+        {
+            var after = query.PickupAfterUtc.Value;
+            baseQuery = baseQuery.Where(o => o.PickupWindowEndUtc != null && o.PickupWindowEndUtc > after);
+        }
+
+        if (query.PickupBeforeUtc.HasValue)
+        {
+            var before = query.PickupBeforeUtc.Value;
+            baseQuery = baseQuery.Where(o => o.PickupWindowStartUtc != null && o.PickupWindowStartUtc < before);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.StorageCondition)
+            && Enum.TryParse<StorageCondition>(query.StorageCondition.Trim(), ignoreCase: true, out var storage))
+        {
+            baseQuery = baseQuery.Where(o => o.StorageCondition == storage);
+        }
+
         var rows = await baseQuery
             .OrderBy(o => o.ExpiresAtUtc)
             .ThenBy(o => o.Id)

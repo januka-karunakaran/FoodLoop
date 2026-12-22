@@ -14,7 +14,12 @@ public sealed record DiscoverOffersRequest(
     string? Category = null,
     string? Unit = null,
     decimal? MinAvailableQuantity = null,
-    decimal? MaxAvailableQuantity = null);
+    decimal? MaxAvailableQuantity = null,
+    string? ExcludeAllergen = null,
+    bool IncludeUnknownAllergenDisclosures = false,
+    DateTimeOffset? PickupAfterUtc = null,
+    DateTimeOffset? PickupBeforeUtc = null,
+    string? StorageCondition = null);
 
 public sealed record DiscoverOffersResponse(
     Guid RecipientOrganizationId,
@@ -73,7 +78,15 @@ public sealed class OfferDiscoveryService(
 
         var now = timeProvider.GetUtcNow();
         var candidates = await offerReadSource.QueryDiscoverableCandidatesAsync(queryResult.Value, now, cancellationToken);
-        var visible = candidates.Where(c => OfferVisibilityPolicy.IsVisible(c, now)).ToList();
+        var visible = candidates
+            .Where(c => OfferVisibilityPolicy.IsVisible(c, now))
+            .Where(c => OfferDietaryAndTimeFilter.Matches(
+                c,
+                request.ExcludeAllergen,
+                request.IncludeUnknownAllergenDisclosures,
+                request.PickupAfterUtc,
+                request.PickupBeforeUtc))
+            .ToList();
 
         return Result.Success(new DiscoverOffersResponse(
             request.RecipientOrganizationId,
@@ -180,6 +193,15 @@ public sealed class OfferDiscoveryService(
                 "Minimum available quantity cannot exceed maximum available quantity."));
         }
 
+        if (request.PickupAfterUtc.HasValue
+            && request.PickupBeforeUtc.HasValue
+            && request.PickupAfterUtc.Value > request.PickupBeforeUtc.Value)
+        {
+            return Result.Failure<OfferDiscoveryQuery>(new Error(
+                "discovery.invalid_pickup_time_range",
+                "PickupAfterUtc cannot be later than PickupBeforeUtc."));
+        }
+
         return Result.Success(new OfferDiscoveryQuery(
             lat,
             lon,
@@ -187,6 +209,9 @@ public sealed class OfferDiscoveryService(
             string.IsNullOrWhiteSpace(request.Category) ? null : request.Category.Trim(),
             string.IsNullOrWhiteSpace(request.Unit) ? null : request.Unit.Trim(),
             request.MinAvailableQuantity,
-            request.MaxAvailableQuantity));
+            request.MaxAvailableQuantity,
+            request.PickupAfterUtc,
+            request.PickupBeforeUtc,
+            string.IsNullOrWhiteSpace(request.StorageCondition) ? null : request.StorageCondition.Trim()));
     }
 }
