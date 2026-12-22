@@ -49,6 +49,11 @@ public static class DiscoveryEndpoints
                 string? unit,
                 decimal? minAvailableQuantity,
                 decimal? maxAvailableQuantity,
+                string? excludeAllergen,
+                bool? includeUnknownAllergenDisclosures,
+                DateTimeOffset? pickupAfterUtc,
+                DateTimeOffset? pickupBeforeUtc,
+                string? storageCondition,
                 ClaimsPrincipal user,
                 IOfferDiscoveryService discoveryService,
                 CancellationToken cancellationToken) =>
@@ -67,7 +72,12 @@ public static class DiscoveryEndpoints
                         category,
                         unit,
                         minAvailableQuantity,
-                        maxAvailableQuantity),
+                        maxAvailableQuantity,
+                        excludeAllergen,
+                        includeUnknownAllergenDisclosures ?? false,
+                        pickupAfterUtc,
+                        pickupBeforeUtc,
+                        storageCondition),
                     accountId,
                     cancellationToken);
                 return result.IsFailure ? MapDiscoveryError(result.Error) : Results.Ok(result.Value);

@@ -36,7 +36,10 @@ public sealed record OfferDiscoveryQuery(
     string? Category = null,
     string? Unit = null,
     decimal? MinAvailableQuantity = null,
-    decimal? MaxAvailableQuantity = null);
+    decimal? MaxAvailableQuantity = null,
+    DateTimeOffset? PickupAfterUtc = null,
+    DateTimeOffset? PickupBeforeUtc = null,
+    string? StorageCondition = null);
 
 /// <summary>
 /// Cross-module read contract allowing Discovery to query discoverable offers without direct module coupling.
