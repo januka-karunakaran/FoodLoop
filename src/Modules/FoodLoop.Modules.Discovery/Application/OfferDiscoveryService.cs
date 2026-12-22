@@ -37,11 +37,43 @@ public sealed record DiscoverOffersResponse(
     DiscoverySortBy SortBy,
     DateTimeOffset EvaluatedAtUtc);
 
+public sealed record PublicOfferDetailProjection(
+    Guid OfferId,
+    Guid DonorOrganizationId,
+    string Title,
+    string Description,
+    string CategoryCode,
+    string UnitCode,
+    string Status,
+    decimal AvailableQuantity,
+    DateTimeOffset? PickupWindowStartUtc,
+    DateTimeOffset? PickupWindowEndUtc,
+    DateTimeOffset? ExpiresAtUtc,
+    string? PickupCity,
+    string? PickupDistrict,
+    double? ApproximateLatitude,
+    double? ApproximateLongitude,
+    double? ApproximateDistanceMeters,
+    string? StorageCondition,
+    string? DonorAllergenDeclaration,
+    DateTimeOffset? PreparedAtUtc,
+    DateTimeOffset? BestBeforeUtc,
+    bool DonorSafetyAttestationConfirmed,
+    bool PlatformCertifiesFoodSafety,
+    string NonCertificationNotice,
+    bool PrivateAddressAndContactMasked);
+
 public interface IOfferDiscoveryService
 {
     Task<Result<DiscoverOffersResponse>> DiscoverAsync(
         DiscoverOffersRequest request,
         Guid actorAccountId,
+        CancellationToken cancellationToken);
+
+    Task<Result<PublicOfferDetailProjection>> GetPublicDetailAsync(
+        Guid offerId,
+        double? originLatitude,
+        double? originLongitude,
         CancellationToken cancellationToken);
 }
 
@@ -130,6 +162,68 @@ public sealed class OfferDiscoveryService(
             request.Page < totalPages,
             request.SortBy,
             now));
+    }
+
+    public async Task<Result<PublicOfferDetailProjection>> GetPublicDetailAsync(
+        Guid offerId,
+        double? originLatitude,
+        double? originLongitude,
+        CancellationToken cancellationToken)
+    {
+        if (originLatitude.HasValue != originLongitude.HasValue)
+        {
+            return Result.Failure<PublicOfferDetailProjection>(
+                new Error("discovery.incomplete_coordinates", "Both originLatitude and originLongitude must be provided together."));
+        }
+
+        if (originLatitude.HasValue)
+        {
+            var coordCheck = RecipientServiceArea.ValidateCoordinate(originLatitude.Value, originLongitude!.Value);
+            if (coordCheck.IsFailure)
+            {
+                return Result.Failure<PublicOfferDetailProjection>(coordCheck.Error);
+            }
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var candidate = await offerReadSource.GetPublicCandidateByIdAsync(
+            offerId,
+            originLatitude,
+            originLongitude,
+            now,
+            cancellationToken);
+
+        if (candidate is null || !OfferVisibilityPolicy.IsVisible(candidate, now))
+        {
+            return Result.Failure<PublicOfferDetailProjection>(
+                new Error("discovery.offer_not_found", $"Offer '{offerId}' was not found or is not publicly discoverable."));
+        }
+
+        return Result.Success(new PublicOfferDetailProjection(
+            candidate.OfferId,
+            candidate.DonorOrganizationId,
+            candidate.Title,
+            candidate.Description,
+            candidate.CategoryCode,
+            candidate.UnitCode,
+            candidate.Status,
+            candidate.AvailableQuantity,
+            candidate.PickupWindowStartUtc,
+            candidate.PickupWindowEndUtc,
+            candidate.ExpiresAtUtc,
+            candidate.PickupCity,
+            candidate.PickupDistrict,
+            candidate.PickupLatitude.HasValue ? Math.Round(candidate.PickupLatitude.Value, 2, MidpointRounding.AwayFromZero) : null,
+            candidate.PickupLongitude.HasValue ? Math.Round(candidate.PickupLongitude.Value, 2, MidpointRounding.AwayFromZero) : null,
+            candidate.DistanceMeters,
+            candidate.StorageCondition,
+            candidate.AllergenInfo,
+            candidate.PreparedAtUtc,
+            candidate.BestBeforeUtc,
+            candidate.DonorSafetyAttestationConfirmed,
+            PlatformCertifiesFoodSafety: false,
+            NonCertificationNotice: "Food safety, allergen, and storage details are self-declared by the donor organization. FoodLoop does not inspect, test, or certify food safety or allergen absence.",
+            PrivateAddressAndContactMasked: true));
     }
 
     private async Task<Result<OfferDiscoveryQuery>> BuildValidatedQueryAsync(

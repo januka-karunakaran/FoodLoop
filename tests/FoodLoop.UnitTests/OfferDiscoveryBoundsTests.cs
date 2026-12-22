@@ -25,6 +25,13 @@ public sealed class OfferDiscoveryBoundsTests
             LastQuery = query;
             return Task.FromResult<IReadOnlyList<OfferDiscoveryCandidate>>([]);
         }
+
+        public Task<OfferDiscoveryCandidate?> GetPublicCandidateByIdAsync(
+            Guid offerId,
+            double? originLatitude,
+            double? originLongitude,
+            DateTimeOffset utcNow,
+            CancellationToken cancellationToken) => Task.FromResult<OfferDiscoveryCandidate?>(null);
     }
 
     private static OfferDiscoveryService CreateService(StubReadSource readSource)

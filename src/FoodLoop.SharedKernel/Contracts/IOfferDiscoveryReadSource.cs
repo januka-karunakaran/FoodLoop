@@ -50,4 +50,11 @@ public interface IOfferDiscoveryReadSource
         OfferDiscoveryQuery query,
         DateTimeOffset utcNow,
         CancellationToken cancellationToken);
+
+    Task<OfferDiscoveryCandidate?> GetPublicCandidateByIdAsync(
+        Guid offerId,
+        double? originLatitude,
+        double? originLongitude,
+        DateTimeOffset utcNow,
+        CancellationToken cancellationToken);
 }

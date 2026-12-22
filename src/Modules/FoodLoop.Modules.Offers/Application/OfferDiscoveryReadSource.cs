@@ -127,8 +127,8 @@ public sealed class OfferDiscoveryReadSource(OffersDbContext dbContext) : IOffer
                 r.ExpiresAtUtc,
                 r.PickupCity,
                 r.PickupDistrict,
-                r.PickupLatitude,
-                r.PickupLongitude,
+                r.PickupLatitude.HasValue ? Math.Round(r.PickupLatitude.Value, 2, MidpointRounding.AwayFromZero) : null,
+                r.PickupLongitude.HasValue ? Math.Round(r.PickupLongitude.Value, 2, MidpointRounding.AwayFromZero) : null,
                 r.StorageCondition,
                 r.AllergenInfo,
                 r.PreparedAtUtc,
@@ -138,5 +138,84 @@ public sealed class OfferDiscoveryReadSource(OffersDbContext dbContext) : IOffer
                     ? Math.Round(r.RawDistanceMeters.Value / 50.0, MidpointRounding.AwayFromZero) * 50.0
                     : null))
             .ToList();
+    }
+
+    public async Task<OfferDiscoveryCandidate?> GetPublicCandidateByIdAsync(
+        Guid offerId,
+        double? originLatitude,
+        double? originLongitude,
+        DateTimeOffset utcNow,
+        CancellationToken cancellationToken)
+    {
+        Point? origin = originLatitude.HasValue && originLongitude.HasValue
+            ? new Point(originLongitude.Value, originLatitude.Value) { SRID = 4326 }
+            : null;
+
+        var row = await dbContext.FoodOffers
+            .AsNoTracking()
+            .Where(o => o.Id == offerId)
+            .Where(o => o.Status == FoodOfferStatus.Published || o.Status == FoodOfferStatus.PartiallyReserved)
+            .Where(o => (o.TotalQuantity - o.ReservedQuantity - o.CollectedQuantity) > 0m)
+            .Where(o => o.ExpiresAtUtc != null && o.ExpiresAtUtc > utcNow)
+            .Where(o => o.PickupWindowEndUtc != null && o.PickupWindowEndUtc > utcNow)
+            .Where(o => o.BestBeforeUtc == null || o.BestBeforeUtc > utcNow)
+            .Where(o => o.DonorSafetyAttestationConfirmed)
+            .Select(o => new
+            {
+                o.Id,
+                o.DonorOrganizationId,
+                o.Title,
+                o.Description,
+                CategoryCode = o.Category.ToString(),
+                UnitCode = o.Unit.ToString(),
+                Status = o.Status.ToString(),
+                AvailableQuantity = o.TotalQuantity - o.ReservedQuantity - o.CollectedQuantity,
+                o.PickupWindowStartUtc,
+                o.PickupWindowEndUtc,
+                o.ExpiresAtUtc,
+                o.PickupCity,
+                o.PickupDistrict,
+                o.PickupLatitude,
+                o.PickupLongitude,
+                StorageCondition = o.StorageCondition.HasValue ? o.StorageCondition.Value.ToString() : null,
+                o.AllergenInfo,
+                o.PreparedAtUtc,
+                o.BestBeforeUtc,
+                o.DonorSafetyAttestationConfirmed,
+                RawDistanceMeters = origin != null && o.PickupLocation != null
+                    ? (double?)o.PickupLocation.Distance(origin)
+                    : null
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (row is null)
+        {
+            return null;
+        }
+
+        return new OfferDiscoveryCandidate(
+            row.Id,
+            row.DonorOrganizationId,
+            row.Title,
+            row.Description,
+            row.CategoryCode,
+            row.UnitCode,
+            row.Status,
+            row.AvailableQuantity,
+            row.PickupWindowStartUtc,
+            row.PickupWindowEndUtc,
+            row.ExpiresAtUtc,
+            row.PickupCity,
+            row.PickupDistrict,
+            row.PickupLatitude.HasValue ? Math.Round(row.PickupLatitude.Value, 2, MidpointRounding.AwayFromZero) : null,
+            row.PickupLongitude.HasValue ? Math.Round(row.PickupLongitude.Value, 2, MidpointRounding.AwayFromZero) : null,
+            row.StorageCondition,
+            row.AllergenInfo,
+            row.PreparedAtUtc,
+            row.BestBeforeUtc,
+            row.DonorSafetyAttestationConfirmed,
+            row.RawDistanceMeters.HasValue
+                ? Math.Round(row.RawDistanceMeters.Value / 50.0, MidpointRounding.AwayFromZero) * 50.0
+                : null);
     }
 }
