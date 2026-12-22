@@ -57,6 +57,7 @@ public static class DiscoveryEndpoints
                 DiscoverySortBy? sortBy,
                 int? page,
                 int? pageSize,
+                decimal? recipientCapacityUnits,
                 ClaimsPrincipal user,
                 IOfferDiscoveryService discoveryService,
                 CancellationToken cancellationToken) =>
@@ -83,7 +84,8 @@ public static class DiscoveryEndpoints
                         storageCondition,
                         sortBy ?? DiscoverySortBy.ExpiryAsc,
                         page ?? 1,
-                        pageSize ?? 20),
+                        pageSize ?? 20,
+                        recipientCapacityUnits),
                     accountId,
                     cancellationToken);
                 return result.IsFailure ? MapDiscoveryError(result.Error) : Results.Ok(result.Value);
