@@ -30,6 +30,7 @@ public static class DependencyInjection
                 csBuilder.ConnectionString,
                 npgsql =>
                 {
+                    npgsql.UseNetTopologySuite();
                     npgsql.CommandTimeout(commandTimeoutSeconds);
                     npgsql.MigrationsAssembly(typeof(OffersDbContext).Assembly.FullName);
                     npgsql.MigrationsHistoryTable("__EFMigrationsHistory", OffersDbContext.Schema);

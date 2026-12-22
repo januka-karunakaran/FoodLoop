@@ -47,6 +47,8 @@ public sealed class OffersDbContext(DbContextOptions<OffersDbContext> options) :
     {
         base.OnModelCreating(modelBuilder);
 
+        modelBuilder.HasPostgresExtension("postgis");
+
         modelBuilder.Entity<FoodCategoryDefinition>(entity =>
         {
             entity.ToTable("food_categories", Schema);
@@ -107,6 +109,7 @@ public sealed class OffersDbContext(DbContextOptions<OffersDbContext> options) :
             entity.Property(e => e.PickupDistrict).HasMaxLength(100);
             entity.Property(e => e.PickupLatitude);
             entity.Property(e => e.PickupLongitude);
+            entity.Property(e => e.PickupLocation).HasColumnType("geography (point)");
             entity.Ignore(e => e.HasValidPickupLocationAndWindow);
 
             entity.Property(e => e.StorageCondition).HasConversion<string>().HasMaxLength(32);
@@ -126,6 +129,10 @@ public sealed class OffersDbContext(DbContextOptions<OffersDbContext> options) :
 
             entity.HasIndex(e => new { e.DonorOrganizationId, e.Status })
                 .HasDatabaseName("ix_food_offers_donor_status");
+
+            entity.HasIndex(e => e.PickupLocation)
+                .HasMethod("gist")
+                .HasDatabaseName("ix_food_offers_pickup_location_gist");
         });
 
         modelBuilder.Entity<OfferAuditRecord>(entity =>

@@ -44,7 +44,7 @@ public sealed class OfferAuditRecordTests
     public async Task OffersDbContext_ShouldRejectModificationOrDeletionOfAuditRecords(EntityState forbiddenState)
     {
         var options = new DbContextOptionsBuilder<OffersDbContext>()
-            .UseNpgsql("Host=localhost;Database=unused")
+            .UseNpgsql("Host=localhost;Database=unused", npgsql => npgsql.UseNetTopologySuite())
             .Options;
         await using var db = new OffersDbContext(options);
 

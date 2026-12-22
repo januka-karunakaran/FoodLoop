@@ -15,6 +15,7 @@ public sealed class OffersDbContextFactory : IDesignTimeDbContextFactory<OffersD
             "Host=localhost;Port=5432;Database=foodloop;Username=postgres;Password=postgres",
             npgsql =>
             {
+                npgsql.UseNetTopologySuite();
                 npgsql.MigrationsAssembly(typeof(OffersDbContext).Assembly.FullName);
                 npgsql.MigrationsHistoryTable("__EFMigrationsHistory", OffersDbContext.Schema);
             });
