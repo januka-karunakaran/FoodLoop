@@ -42,6 +42,9 @@ public static class DiscoveryEndpoints
 
         discovery.MapGet("/offers", async (
                 Guid recipientOrganizationId,
+                double? latitude,
+                double? longitude,
+                double? radiusMeters,
                 ClaimsPrincipal user,
                 IOfferDiscoveryService discoveryService,
                 CancellationToken cancellationToken) =>
@@ -51,7 +54,10 @@ public static class DiscoveryEndpoints
                     return Results.Unauthorized();
                 }
 
-                var result = await discoveryService.DiscoverAsync(recipientOrganizationId, accountId, cancellationToken);
+                var result = await discoveryService.DiscoverAsync(
+                    new DiscoverOffersRequest(recipientOrganizationId, latitude, longitude, radiusMeters),
+                    accountId,
+                    cancellationToken);
                 return result.IsFailure ? MapDiscoveryError(result.Error) : Results.Ok(result.Value);
             });
 

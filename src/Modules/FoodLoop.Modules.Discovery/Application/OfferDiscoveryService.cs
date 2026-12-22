@@ -1,7 +1,16 @@
+using FoodLoop.Modules.Discovery.Domain;
+using FoodLoop.Modules.Discovery.Persistence;
 using FoodLoop.SharedKernel;
 using FoodLoop.SharedKernel.Contracts;
+using Microsoft.EntityFrameworkCore;
 
 namespace FoodLoop.Modules.Discovery.Application;
+
+public sealed record DiscoverOffersRequest(
+    Guid RecipientOrganizationId,
+    double? Latitude = null,
+    double? Longitude = null,
+    double? RadiusMeters = null);
 
 public sealed record DiscoverOffersResponse(
     Guid RecipientOrganizationId,
@@ -12,26 +21,31 @@ public sealed record DiscoverOffersResponse(
 public interface IOfferDiscoveryService
 {
     Task<Result<DiscoverOffersResponse>> DiscoverAsync(
-        Guid recipientOrganizationId,
+        DiscoverOffersRequest request,
         Guid actorAccountId,
         CancellationToken cancellationToken);
 }
 
 /// <summary>
-/// Coordinates verified recipient authorization and offer visibility filtering for discovery.
+/// Coordinates verified recipient authorization, bounded geospatial query validation, and offer visibility filtering.
 /// </summary>
 public sealed class OfferDiscoveryService(
     IRecipientOrganizationGuard recipientGuard,
     IOfferDiscoveryReadSource offerReadSource,
+    DiscoveryDbContext discoveryDbContext,
     TimeProvider timeProvider) : IOfferDiscoveryService
 {
+    public const double DefaultServiceAreaRadiusMeters = 25_000d;
+
     public async Task<Result<DiscoverOffersResponse>> DiscoverAsync(
-        Guid recipientOrganizationId,
+        DiscoverOffersRequest request,
         Guid actorAccountId,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(request);
+
         var access = await recipientGuard.CheckDiscoveryAccessAsync(
-            recipientOrganizationId,
+            request.RecipientOrganizationId,
             actorAccountId,
             cancellationToken);
 
@@ -47,14 +61,90 @@ public sealed class OfferDiscoveryService(
             return Result.Failure<DiscoverOffersResponse>(error);
         }
 
+        var queryResult = await BuildValidatedQueryAsync(request, cancellationToken);
+        if (queryResult.IsFailure)
+        {
+            return Result.Failure<DiscoverOffersResponse>(queryResult.Error);
+        }
+
         var now = timeProvider.GetUtcNow();
-        var candidates = await offerReadSource.QueryDiscoverableCandidatesAsync(now, cancellationToken);
+        var candidates = await offerReadSource.QueryDiscoverableCandidatesAsync(queryResult.Value, now, cancellationToken);
         var visible = candidates.Where(c => OfferVisibilityPolicy.IsVisible(c, now)).ToList();
 
         return Result.Success(new DiscoverOffersResponse(
-            recipientOrganizationId,
+            request.RecipientOrganizationId,
             visible,
             visible.Count,
             now));
+    }
+
+    private async Task<Result<OfferDiscoveryQuery>> BuildValidatedQueryAsync(
+        DiscoverOffersRequest request,
+        CancellationToken cancellationToken)
+    {
+        var hasLat = request.Latitude.HasValue;
+        var hasLon = request.Longitude.HasValue;
+        if (hasLat != hasLon)
+        {
+            return Result.Failure<OfferDiscoveryQuery>(
+                new Error("discovery.incomplete_coordinates", "Both latitude and longitude must be provided together."));
+        }
+
+        double? lat = request.Latitude;
+        double? lon = request.Longitude;
+        double? radius = request.RadiusMeters;
+
+        if (hasLat && hasLon)
+        {
+            var coordCheck = RecipientServiceArea.ValidateCoordinate(lat!.Value, lon!.Value);
+            if (coordCheck.IsFailure)
+            {
+                return Result.Failure<OfferDiscoveryQuery>(coordCheck.Error);
+            }
+        }
+
+        if (radius.HasValue)
+        {
+            if (!double.IsFinite(radius.Value)
+                || radius.Value < RecipientServiceArea.MinRadiusMeters
+                || radius.Value > RecipientServiceArea.MaxRadiusMeters)
+            {
+                return Result.Failure<OfferDiscoveryQuery>(new Error(
+                    "discovery.invalid_radius",
+                    $"Radius must be between {RecipientServiceArea.MinRadiusMeters} and {RecipientServiceArea.MaxRadiusMeters} meters."));
+            }
+
+            if (!hasLat)
+            {
+                var savedArea = await discoveryDbContext.RecipientServiceAreas
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(x => x.RecipientOrganizationId == request.RecipientOrganizationId, cancellationToken);
+
+                if (savedArea is null)
+                {
+                    return Result.Failure<OfferDiscoveryQuery>(new Error(
+                        "discovery.coordinates_required_for_radius",
+                        "Latitude and longitude are required when filtering by radius without a saved service area."));
+                }
+
+                lat = savedArea.CenterLatitude;
+                lon = savedArea.CenterLongitude;
+            }
+        }
+        else if (!hasLat)
+        {
+            var savedArea = await discoveryDbContext.RecipientServiceAreas
+                .AsNoTracking()
+                .FirstOrDefaultAsync(x => x.RecipientOrganizationId == request.RecipientOrganizationId, cancellationToken);
+
+            if (savedArea is not null)
+            {
+                lat = savedArea.CenterLatitude;
+                lon = savedArea.CenterLongitude;
+                radius = savedArea.RadiusMeters ?? DefaultServiceAreaRadiusMeters;
+            }
+        }
+
+        return Result.Success(new OfferDiscoveryQuery(lat, lon, radius));
     }
 }
