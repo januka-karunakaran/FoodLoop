@@ -4,6 +4,7 @@ using FoodLoop.Modules.Offers.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using NetTopologySuite.Geometries;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
 #nullable disable
@@ -20,6 +21,7 @@ namespace FoodLoop.Modules.Offers.Persistence.Migrations
                 .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "postgis");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("FoodLoop.Modules.Offers.Domain.FoodCategoryDefinition", b =>
@@ -177,6 +179,9 @@ namespace FoodLoop.Modules.Offers.Persistence.Migrations
                     b.Property<double?>("PickupLatitude")
                         .HasColumnType("double precision");
 
+                    b.Property<Point>("PickupLocation")
+                        .HasColumnType("geography (point)");
+
                     b.Property<double?>("PickupLongitude")
                         .HasColumnType("double precision");
 
@@ -223,6 +228,11 @@ namespace FoodLoop.Modules.Offers.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("PickupLocation")
+                        .HasDatabaseName("ix_food_offers_pickup_location_gist");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("PickupLocation"), "gist");
 
                     b.HasIndex("DonorOrganizationId", "Status")
                         .HasDatabaseName("ix_food_offers_donor_status");

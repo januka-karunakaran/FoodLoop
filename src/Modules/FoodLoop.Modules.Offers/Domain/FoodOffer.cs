@@ -1,3 +1,5 @@
+using NetTopologySuite.Geometries;
+
 namespace FoodLoop.Modules.Offers.Domain;
 
 /// <summary>
@@ -53,6 +55,8 @@ public sealed class FoodOffer
     public double? PickupLatitude { get; private set; }
 
     public double? PickupLongitude { get; private set; }
+
+    public Point? PickupLocation { get; private set; }
 
     public bool HasValidPickupLocationAndWindow =>
         PickupWindowStartUtc.HasValue &&
@@ -309,6 +313,7 @@ public sealed class FoodOffer
         PickupDistrict = ValidateRequiredLocationField(pickupDistrict, 100, nameof(pickupDistrict));
         PickupLatitude = pickupLatitude;
         PickupLongitude = pickupLongitude;
+        PickupLocation = new Point(pickupLongitude, pickupLatitude) { SRID = 4326 };
         Touch(utcNow);
     }
 
