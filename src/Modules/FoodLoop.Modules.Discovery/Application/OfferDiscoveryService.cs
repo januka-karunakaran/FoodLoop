@@ -10,7 +10,11 @@ public sealed record DiscoverOffersRequest(
     Guid RecipientOrganizationId,
     double? Latitude = null,
     double? Longitude = null,
-    double? RadiusMeters = null);
+    double? RadiusMeters = null,
+    string? Category = null,
+    string? Unit = null,
+    decimal? MinAvailableQuantity = null,
+    decimal? MaxAvailableQuantity = null);
 
 public sealed record DiscoverOffersResponse(
     Guid RecipientOrganizationId,
@@ -145,6 +149,44 @@ public sealed class OfferDiscoveryService(
             }
         }
 
-        return Result.Success(new OfferDiscoveryQuery(lat, lon, radius));
+        if ((request.MinAvailableQuantity.HasValue || request.MaxAvailableQuantity.HasValue)
+            && string.IsNullOrWhiteSpace(request.Unit))
+        {
+            return Result.Failure<OfferDiscoveryQuery>(new Error(
+                "discovery.unit_required_for_quantity_filter",
+                "An explicit measurement unit is required when filtering by quantity."));
+        }
+
+        if (request.MinAvailableQuantity.HasValue && request.MinAvailableQuantity.Value <= 0m)
+        {
+            return Result.Failure<OfferDiscoveryQuery>(new Error(
+                "discovery.invalid_quantity_range",
+                "Minimum available quantity must be greater than zero."));
+        }
+
+        if (request.MaxAvailableQuantity.HasValue && request.MaxAvailableQuantity.Value <= 0m)
+        {
+            return Result.Failure<OfferDiscoveryQuery>(new Error(
+                "discovery.invalid_quantity_range",
+                "Maximum available quantity must be greater than zero."));
+        }
+
+        if (request.MinAvailableQuantity.HasValue
+            && request.MaxAvailableQuantity.HasValue
+            && request.MinAvailableQuantity.Value > request.MaxAvailableQuantity.Value)
+        {
+            return Result.Failure<OfferDiscoveryQuery>(new Error(
+                "discovery.invalid_quantity_range",
+                "Minimum available quantity cannot exceed maximum available quantity."));
+        }
+
+        return Result.Success(new OfferDiscoveryQuery(
+            lat,
+            lon,
+            radius,
+            string.IsNullOrWhiteSpace(request.Category) ? null : request.Category.Trim(),
+            string.IsNullOrWhiteSpace(request.Unit) ? null : request.Unit.Trim(),
+            request.MinAvailableQuantity,
+            request.MaxAvailableQuantity));
     }
 }

@@ -39,6 +39,30 @@ public sealed class OfferDiscoveryReadSource(OffersDbContext dbContext) : IOffer
             }
         }
 
+        if (!string.IsNullOrWhiteSpace(query.Category)
+            && Enum.TryParse<FoodCategory>(query.Category.Trim(), ignoreCase: true, out var category))
+        {
+            baseQuery = baseQuery.Where(o => o.Category == category);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Unit)
+            && Enum.TryParse<MeasurementUnit>(query.Unit.Trim(), ignoreCase: true, out var unit))
+        {
+            baseQuery = baseQuery.Where(o => o.Unit == unit);
+        }
+
+        if (query.MinAvailableQuantity.HasValue)
+        {
+            var minQty = query.MinAvailableQuantity.Value;
+            baseQuery = baseQuery.Where(o => (o.TotalQuantity - o.ReservedQuantity - o.CollectedQuantity) >= minQty);
+        }
+
+        if (query.MaxAvailableQuantity.HasValue)
+        {
+            var maxQty = query.MaxAvailableQuantity.Value;
+            baseQuery = baseQuery.Where(o => (o.TotalQuantity - o.ReservedQuantity - o.CollectedQuantity) <= maxQty);
+        }
+
         var rows = await baseQuery
             .OrderBy(o => o.ExpiresAtUtc)
             .ThenBy(o => o.Id)

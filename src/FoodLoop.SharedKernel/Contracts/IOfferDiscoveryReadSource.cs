@@ -32,7 +32,11 @@ public sealed record OfferDiscoveryCandidate(
 public sealed record OfferDiscoveryQuery(
     double? Latitude = null,
     double? Longitude = null,
-    double? RadiusMeters = null);
+    double? RadiusMeters = null,
+    string? Category = null,
+    string? Unit = null,
+    decimal? MinAvailableQuantity = null,
+    decimal? MaxAvailableQuantity = null);
 
 /// <summary>
 /// Cross-module read contract allowing Discovery to query discoverable offers without direct module coupling.
