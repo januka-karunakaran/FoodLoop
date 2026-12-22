@@ -19,6 +19,13 @@ public sealed class OfferDiscoveryPaginationTests
             OfferDiscoveryQuery query,
             DateTimeOffset utcNow,
             CancellationToken cancellationToken) => Task.FromResult(items);
+
+        public Task<OfferDiscoveryCandidate?> GetPublicCandidateByIdAsync(
+            Guid offerId,
+            double? originLatitude,
+            double? originLongitude,
+            DateTimeOffset utcNow,
+            CancellationToken cancellationToken) => Task.FromResult<OfferDiscoveryCandidate?>(null);
     }
 
     private static OfferDiscoveryCandidate MakeItem(Guid id, DateTimeOffset expiresAt, decimal qty, double? distance)

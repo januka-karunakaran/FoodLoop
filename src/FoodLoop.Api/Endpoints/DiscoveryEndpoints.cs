@@ -91,6 +91,22 @@ public static class DiscoveryEndpoints
                 return result.IsFailure ? MapDiscoveryError(result.Error) : Results.Ok(result.Value);
             });
 
+        discovery.MapGet("/offers/{offerId:guid}", async (
+                Guid offerId,
+                double? originLatitude,
+                double? originLongitude,
+                IOfferDiscoveryService discoveryService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await discoveryService.GetPublicDetailAsync(
+                    offerId,
+                    originLatitude,
+                    originLongitude,
+                    cancellationToken);
+                return result.IsFailure ? MapDiscoveryError(result.Error) : Results.Ok(result.Value);
+            })
+            .AllowAnonymous();
+
         return v1;
     }
 
@@ -106,7 +122,7 @@ public static class DiscoveryEndpoints
     {
         var statusCode = error.Code switch
         {
-            "discovery.service_area_not_found" or "discovery.organization_not_found" => StatusCodes.Status404NotFound,
+            "discovery.service_area_not_found" or "discovery.organization_not_found" or "discovery.offer_not_found" => StatusCodes.Status404NotFound,
             "discovery.forbidden" or "discovery.recipient_not_verified_or_suspended" => StatusCodes.Status403Forbidden,
             _ => StatusCodes.Status400BadRequest
         };
