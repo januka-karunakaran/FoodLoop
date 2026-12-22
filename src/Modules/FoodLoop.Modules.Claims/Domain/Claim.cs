@@ -1,3 +1,5 @@
+using FoodLoop.SharedKernel;
+
 namespace FoodLoop.Modules.Claims.Domain;
 
 public enum ClaimStatus
@@ -126,6 +128,68 @@ public sealed class Claim
         UpdatedByAccountId = actorAccountId;
         UpdatedAtUtc = utcNow;
         ConcurrencyVersion++;
+    }
+
+    public Result StartPickup(InventoryReservation reservation, Guid actorAccountId, DateTimeOffset utcNow)
+    {
+        var check = ClaimLifecycleStateMachine.EnsureCanTransition(Status, ClaimStatus.PickupInProgress);
+        if (check.IsFailure)
+        {
+            return check;
+        }
+
+        if (reservation.Status != ReservationStatus.Active)
+        {
+            return Result.Failure(new Error("claims.reservation_not_active", "Reservation is not active."));
+        }
+
+        SetStatus(ClaimStatus.PickupInProgress, actorAccountId, utcNow);
+        return Result.Success();
+    }
+
+    public Result MarkCollected(InventoryReservation reservation, Guid actorAccountId, DateTimeOffset utcNow)
+    {
+        var check = ClaimLifecycleStateMachine.EnsureCanTransition(Status, ClaimStatus.Collected);
+        if (check.IsFailure)
+        {
+            return check;
+        }
+
+        if (reservation.Status != ReservationStatus.Active)
+        {
+            return Result.Failure(new Error("claims.reservation_not_active", "Reservation is not active."));
+        }
+
+        SetStatus(ClaimStatus.Collected, actorAccountId, utcNow);
+        reservation.MarkConsumed(utcNow);
+        return Result.Success();
+    }
+
+    public Result Cancel(InventoryReservation reservation, bool byDonor, string reason, Guid actorAccountId, DateTimeOffset utcNow)
+    {
+        var target = byDonor ? ClaimStatus.CancelledByDonor : ClaimStatus.CancelledByRecipient;
+        var check = ClaimLifecycleStateMachine.EnsureCanTransition(Status, target);
+        if (check.IsFailure)
+        {
+            return check;
+        }
+
+        SetStatus(target, actorAccountId, utcNow, reason);
+        reservation.MarkReleased(utcNow);
+        return Result.Success();
+    }
+
+    public Result MarkExpired(InventoryReservation reservation, Guid actorAccountId, DateTimeOffset utcNow)
+    {
+        var check = ClaimLifecycleStateMachine.EnsureCanTransition(Status, ClaimStatus.Expired);
+        if (check.IsFailure)
+        {
+            return check;
+        }
+
+        SetStatus(ClaimStatus.Expired, actorAccountId, utcNow);
+        reservation.MarkExpired(utcNow);
+        return Result.Success();
     }
 
     internal void SetStatus(ClaimStatus newStatus, Guid actorAccountId, DateTimeOffset utcNow, string? reason = null)
