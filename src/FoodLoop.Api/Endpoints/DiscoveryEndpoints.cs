@@ -45,6 +45,10 @@ public static class DiscoveryEndpoints
                 double? latitude,
                 double? longitude,
                 double? radiusMeters,
+                string? category,
+                string? unit,
+                decimal? minAvailableQuantity,
+                decimal? maxAvailableQuantity,
                 ClaimsPrincipal user,
                 IOfferDiscoveryService discoveryService,
                 CancellationToken cancellationToken) =>
@@ -55,7 +59,15 @@ public static class DiscoveryEndpoints
                 }
 
                 var result = await discoveryService.DiscoverAsync(
-                    new DiscoverOffersRequest(recipientOrganizationId, latitude, longitude, radiusMeters),
+                    new DiscoverOffersRequest(
+                        recipientOrganizationId,
+                        latitude,
+                        longitude,
+                        radiusMeters,
+                        category,
+                        unit,
+                        minAvailableQuantity,
+                        maxAvailableQuantity),
                     accountId,
                     cancellationToken);
                 return result.IsFailure ? MapDiscoveryError(result.Error) : Results.Ok(result.Value);
