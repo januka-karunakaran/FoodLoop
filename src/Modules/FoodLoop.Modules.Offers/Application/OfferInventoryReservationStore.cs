@@ -3,6 +3,7 @@ using FoodLoop.Modules.Offers.Persistence;
 using FoodLoop.SharedKernel;
 using FoodLoop.SharedKernel.Contracts;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace FoodLoop.Modules.Offers.Application;
 
@@ -19,7 +20,8 @@ public sealed class OfferInventoryReservationStore(
         string? expectedUnitCode,
         Guid actorAccountId,
         DateTimeOffset utcNow,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int? expectedConcurrencyVersion = null)
     {
         if (quantity <= 0m || decimal.Round(quantity, FoodOffer.QuantityScale) != quantity)
         {
@@ -64,6 +66,15 @@ public sealed class OfferInventoryReservationStore(
                     new Error("claims.unit_mismatch", $"Offer unit is '{offer.Unit}', not '{expectedUnitCode}'."));
             }
 
+            if (expectedConcurrencyVersion.HasValue && offer.ConcurrencyVersion != expectedConcurrencyVersion.Value)
+            {
+                await tx.RollbackAsync(cancellationToken);
+                return Result.Failure<OfferReservationAllocationResult>(
+                    new Error(
+                        "claims.stale_offer_quantity",
+                        "Offer quantity or state changed since it was last read. Refresh the offer and retry."));
+            }
+
             if (quantity > offer.AvailableQuantity)
             {
                 await tx.RollbackAsync(cancellationToken);
@@ -95,6 +106,24 @@ public sealed class OfferInventoryReservationStore(
                 offer.ExpiresAtUtc.Value,
                 quantity,
                 offer.AvailableQuantity));
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await tx.RollbackAsync(cancellationToken);
+            dbContext.ChangeTracker.Clear();
+            return Result.Failure<OfferReservationAllocationResult>(
+                new Error(
+                    "claims.concurrent_conflict",
+                    "Another claim updated this offer concurrently. Please retry with the latest offer state."));
+        }
+        catch (PostgresException pg) when (pg.SqlState is "40001" or "40P01")
+        {
+            await tx.RollbackAsync(cancellationToken);
+            dbContext.ChangeTracker.Clear();
+            return Result.Failure<OfferReservationAllocationResult>(
+                new Error(
+                    "claims.concurrent_conflict",
+                    "Another claim updated this offer concurrently. Please retry with the latest offer state."));
         }
         catch (Exception)
         {
@@ -157,6 +186,24 @@ public sealed class OfferInventoryReservationStore(
                 offer.Id,
                 quantity,
                 offer.AvailableQuantity));
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await tx.RollbackAsync(cancellationToken);
+            dbContext.ChangeTracker.Clear();
+            return Result.Failure<OfferReservationReleaseResult>(
+                new Error(
+                    "claims.concurrent_conflict",
+                    "Another claim updated this offer concurrently. Please retry with the latest offer state."));
+        }
+        catch (PostgresException pg) when (pg.SqlState is "40001" or "40P01")
+        {
+            await tx.RollbackAsync(cancellationToken);
+            dbContext.ChangeTracker.Clear();
+            return Result.Failure<OfferReservationReleaseResult>(
+                new Error(
+                    "claims.concurrent_conflict",
+                    "Another claim updated this offer concurrently. Please retry with the latest offer state."));
         }
         catch (Exception)
         {

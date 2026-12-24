@@ -137,7 +137,9 @@ public static class ClaimsEndpoints
                 or "claims.offer_expired"
                 or "claims.exceeds_recipient_capacity"
                 or "claims.unit_mismatch"
-                or "claims.idempotency_conflict" => StatusCodes.Status409Conflict,
+                or "claims.idempotency_conflict"
+                or "claims.stale_offer_quantity"
+                or "claims.concurrent_conflict" => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest
         };
 
@@ -165,5 +167,8 @@ public sealed class CreateClaimRequestValidator : AbstractValidator<CreateClaimR
         RuleFor(x => x.RecipientCapacityUnits)
             .GreaterThan(0m)
             .When(x => x.RecipientCapacityUnits.HasValue);
+        RuleFor(x => x.ExpectedConcurrencyVersion)
+            .GreaterThan(0)
+            .When(x => x.ExpectedConcurrencyVersion.HasValue);
     }
 }

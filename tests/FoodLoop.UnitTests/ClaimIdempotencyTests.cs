@@ -20,7 +20,7 @@ public sealed class ClaimIdempotencyTests
         public int AllocateCalls { get; private set; }
 
         public Task<Result<OfferReservationAllocationResult>> AllocateWithRowLockAsync(
-            Guid offerId, decimal quantity, string? expectedUnitCode, Guid actorAccountId, DateTimeOffset utcNow, CancellationToken cancellationToken)
+            Guid offerId, decimal quantity, string? expectedUnitCode, Guid actorAccountId, DateTimeOffset utcNow, CancellationToken cancellationToken, int? expectedConcurrencyVersion = null)
         {
             AllocateCalls++;
             return Task.FromResult(Result.Success(new OfferReservationAllocationResult(

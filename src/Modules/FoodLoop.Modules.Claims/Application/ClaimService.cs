@@ -13,7 +13,8 @@ public sealed record CreateClaimRequest(
     decimal Quantity,
     string? UnitCode = null,
     DateTimeOffset? RequestedPickupDeadlineUtc = null,
-    decimal? RecipientCapacityUnits = null);
+    decimal? RecipientCapacityUnits = null,
+    int? ExpectedConcurrencyVersion = null);
 
 public sealed record ClaimResponse(
     Guid Id,
@@ -129,7 +130,8 @@ public sealed class ClaimService(
             request.UnitCode,
             actorAccountId,
             now,
-            cancellationToken);
+            cancellationToken,
+            request.ExpectedConcurrencyVersion);
 
         if (allocation.IsFailure)
         {
