@@ -115,6 +115,22 @@ public static class ClaimsEndpoints
                 return result.IsFailure ? MapClaimError(result.Error) : Results.Ok(result.Value);
             });
 
+        claims.MapGet("/{claimId:guid}/pickup-details", async (
+                Guid claimId,
+                ClaimsPrincipal user,
+                IClaimQueryService queryService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var isAdmin = user.IsInRole("Administrator");
+                var result = await queryService.GetPrivatePickupDetailsAsync(accountId, claimId, isAdmin, cancellationToken);
+                return result.IsFailure ? MapClaimError(result.Error) : Results.Ok(result.Value);
+            });
+
         claims.MapPost("/{claimId:guid}/approve", async (
                 Guid claimId,
                 ApproveClaimRequest? request,
@@ -168,7 +184,10 @@ public static class ClaimsEndpoints
         var statusCode = error.Code switch
         {
             "offers.not_found" or "claims.organization_not_found" or "claims.not_found" => StatusCodes.Status404NotFound,
-            "claims.forbidden" or "claims.recipient_not_verified_or_suspended" => StatusCodes.Status403Forbidden,
+            "claims.forbidden"
+                or "claims.recipient_not_verified_or_suspended"
+                or "claims.pickup_details_not_authorized"
+                or "claims.pickup_details_expired" => StatusCodes.Status403Forbidden,
             "claims.insufficient_inventory"
                 or "claims.offer_not_claimable"
                 or "claims.offer_expired"
