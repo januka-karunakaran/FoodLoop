@@ -276,4 +276,48 @@ public sealed class PickupCollection
         ConcurrencyVersion++;
         return Result.Success();
     }
+
+    public Result ConfirmHandoverByDonor(DateTimeOffset utcNow)
+    {
+        if (Status is PickupStatus.Completed or PickupStatus.Cancelled or PickupStatus.Expired)
+        {
+            return Result.Failure(new Error(
+                "pickup.invalid_transition",
+                $"Donor handover cannot be confirmed when pickup is in '{Status}' status."));
+        }
+
+        if (DonorConfirmedAtUtc.HasValue)
+        {
+            return Result.Failure(new Error(
+                "pickup.already_confirmed",
+                "Donor handover confirmation has already been recorded."));
+        }
+
+        DonorConfirmedAtUtc = utcNow;
+        UpdatedAtUtc = utcNow;
+        ConcurrencyVersion++;
+        return Result.Success();
+    }
+
+    public Result ConfirmHandoverByRecipient(DateTimeOffset utcNow)
+    {
+        if (Status is PickupStatus.Completed or PickupStatus.Cancelled or PickupStatus.Expired)
+        {
+            return Result.Failure(new Error(
+                "pickup.invalid_transition",
+                $"Recipient handover cannot be confirmed when pickup is in '{Status}' status."));
+        }
+
+        if (RecipientConfirmedAtUtc.HasValue)
+        {
+            return Result.Failure(new Error(
+                "pickup.already_confirmed",
+                "Recipient handover confirmation has already been recorded."));
+        }
+
+        RecipientConfirmedAtUtc = utcNow;
+        UpdatedAtUtc = utcNow;
+        ConcurrencyVersion++;
+        return Result.Success();
+    }
 }
