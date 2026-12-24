@@ -52,7 +52,7 @@ public sealed class ClaimCreationValidationTests
             => Task.FromResult<Claim?>(null);
 
         public Task<Result> SaveNewClaimAtomicAsync(
-            Claim claim, InventoryReservation reservation, ClaimAuditRecord auditRecord, Func<Task<Result>>? postInsertCheck, CancellationToken cancellationToken)
+            Claim claim, InventoryReservation reservation, ClaimAuditRecord auditRecord, ClaimOutboxEvent outboxEvent, Func<Task<Result>>? postInsertCheck, CancellationToken cancellationToken)
             => Task.FromResult(Result.Success());
     }
 

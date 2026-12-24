@@ -16,6 +16,7 @@ public interface IClaimReservationRepository
         Claim claim,
         InventoryReservation reservation,
         ClaimAuditRecord auditRecord,
+        ClaimOutboxEvent outboxEvent,
         Func<Task<Result>>? postInsertCheck,
         CancellationToken cancellationToken);
 }
@@ -39,6 +40,7 @@ public sealed class ClaimReservationRepository(ClaimsDbContext dbContext) : ICla
         Claim claim,
         InventoryReservation reservation,
         ClaimAuditRecord auditRecord,
+        ClaimOutboxEvent outboxEvent,
         Func<Task<Result>>? postInsertCheck,
         CancellationToken cancellationToken)
     {
@@ -48,6 +50,7 @@ public sealed class ClaimReservationRepository(ClaimsDbContext dbContext) : ICla
             dbContext.Claims.Add(claim);
             dbContext.InventoryReservations.Add(reservation);
             dbContext.ClaimAuditRecords.Add(auditRecord);
+            dbContext.ClaimOutboxEvents.Add(outboxEvent);
             await dbContext.SaveChangesAsync(cancellationToken);
 
             if (postInsertCheck is not null)

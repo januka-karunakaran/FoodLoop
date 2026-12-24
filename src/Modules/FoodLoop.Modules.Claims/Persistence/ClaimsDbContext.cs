@@ -16,6 +16,8 @@ public sealed class ClaimsDbContext(DbContextOptions<ClaimsDbContext> options) :
 
     public DbSet<ClaimAuditRecord> ClaimAuditRecords => Set<ClaimAuditRecord>();
 
+    public DbSet<ClaimOutboxEvent> ClaimOutboxEvents => Set<ClaimOutboxEvent>();
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         EnsureAuditRecordsAreAppendOnly();
@@ -144,6 +146,28 @@ public sealed class ClaimsDbContext(DbContextOptions<ClaimsDbContext> options) :
 
             entity.HasIndex(e => new { e.ClaimId, e.OccurredAtUtc })
                 .HasDatabaseName("ix_claim_audit_records_claim_occurred");
+        });
+
+        modelBuilder.Entity<ClaimOutboxEvent>(entity =>
+        {
+            entity.ToTable("claim_outbox_events", Schema);
+            entity.HasKey(e => e.Id);
+
+            entity.Property(e => e.ClaimId).IsRequired();
+            entity.Property(e => e.OfferId).IsRequired();
+            entity.Property(e => e.EventType).HasMaxLength(ClaimOutboxEvent.MaxEventTypeLength).IsRequired();
+            entity.Property(e => e.PayloadJson).HasMaxLength(ClaimOutboxEvent.MaxPayloadLength).IsRequired();
+            entity.Property(e => e.CreatedAtUtc).IsRequired();
+            entity.Property(e => e.PublishedAtUtc);
+            entity.Property(e => e.AttemptCount).IsRequired();
+
+            entity.HasOne<Claim>()
+                .WithMany()
+                .HasForeignKey(e => e.ClaimId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(e => new { e.PublishedAtUtc, e.CreatedAtUtc })
+                .HasDatabaseName("ix_claim_outbox_events_unpublished");
         });
     }
 }
