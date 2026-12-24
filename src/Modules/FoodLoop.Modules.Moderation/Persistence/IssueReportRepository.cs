@@ -8,6 +8,10 @@ public interface IIssueReportRepository
 {
     Task<IssueReport?> FindByIdAsync(Guid issueId, CancellationToken cancellationToken);
 
+    Task<bool> ExistsOpenReportByReporterForOfferAsync(Guid reporterAccountId, Guid offerId, CancellationToken cancellationToken);
+
+    Task<int> CountRecentReportsByReporterAsync(Guid reporterAccountId, DateTimeOffset sinceUtc, CancellationToken cancellationToken);
+
     Task<Result> CreateAsync(IssueReport report, IssueAuditRecord auditRecord, CancellationToken cancellationToken);
 }
 
@@ -20,6 +24,21 @@ public sealed class IssueReportRepository(ModerationDbContext dbContext) : IIssu
         => dbContext.IssueReports
             .AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == issueId, cancellationToken);
+
+    public Task<bool> ExistsOpenReportByReporterForOfferAsync(Guid reporterAccountId, Guid offerId, CancellationToken cancellationToken)
+        => dbContext.IssueReports
+            .AsNoTracking()
+            .AnyAsync(r =>
+                r.ReporterAccountId == reporterAccountId
+                && r.OfferId == offerId
+                && r.TargetKind == IssueTargetKind.Offer
+                && (r.Status == IssueStatus.Open || r.Status == IssueStatus.UnderReview),
+                cancellationToken);
+
+    public Task<int> CountRecentReportsByReporterAsync(Guid reporterAccountId, DateTimeOffset sinceUtc, CancellationToken cancellationToken)
+        => dbContext.IssueReports
+            .AsNoTracking()
+            .CountAsync(r => r.ReporterAccountId == reporterAccountId && r.CreatedAtUtc >= sinceUtc, cancellationToken);
 
     public async Task<Result> CreateAsync(IssueReport report, IssueAuditRecord auditRecord, CancellationToken cancellationToken)
     {

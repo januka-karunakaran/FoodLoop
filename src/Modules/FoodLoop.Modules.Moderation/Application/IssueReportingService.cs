@@ -9,6 +9,10 @@ public sealed record ReportHandoverIssueRequest(
     IssueType IssueType,
     string Description);
 
+public sealed record ReportOfferIssueRequest(
+    IssueType IssueType,
+    string Description);
+
 public sealed record IssueReportResponse(
     Guid Id,
     Guid ReporterAccountId,
@@ -34,6 +38,12 @@ public interface IIssueReportingService
         ReportHandoverIssueRequest request,
         CancellationToken cancellationToken);
 
+    Task<Result<IssueReportResponse>> ReportOfferIssueAsync(
+        Guid actorAccountId,
+        Guid offerId,
+        ReportOfferIssueRequest request,
+        CancellationToken cancellationToken);
+
     Task<Result<IssueReportResponse>> GetIssueByIdAsync(
         Guid actorAccountId,
         Guid issueId,
@@ -49,8 +59,11 @@ public sealed class IssueReportingService(
     TimeProvider timeProvider,
     IPickupIssueContextReader? pickupReader = null,
     IDonorOrganizationGuard? donorGuard = null,
-    IRecipientOrganizationGuard? recipientGuard = null) : IIssueReportingService
+    IRecipientOrganizationGuard? recipientGuard = null,
+    IOfferIssueContextReader? offerReader = null) : IIssueReportingService
 {
+    public const int MaxReportsPerWindow = 5;
+    public const int RateLimitWindowMinutes = 15;
     public async Task<Result<IssueReportResponse>> ReportHandoverIssueAsync(
         Guid actorAccountId,
         Guid pickupId,
@@ -110,6 +123,93 @@ public sealed class IssueReportingService(
             null,
             created.Value.Status,
             $"Reported handover issue '{request.IssueType}' for pickup {pickup.PickupId:N}.",
+            now);
+
+        var persist = await repository.CreateAsync(created.Value, audit, cancellationToken);
+        if (persist.IsFailure)
+        {
+            return Result.Failure<IssueReportResponse>(persist.Error);
+        }
+
+        return Result.Success(ToResponse(created.Value));
+    }
+
+    public async Task<Result<IssueReportResponse>> ReportOfferIssueAsync(
+        Guid actorAccountId,
+        Guid offerId,
+        ReportOfferIssueRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (actorAccountId == Guid.Empty || offerId == Guid.Empty)
+        {
+            return Result.Failure<IssueReportResponse>(
+                new Error("moderation.invalid_identifiers", "ActorAccountId and OfferId are required."));
+        }
+
+        if (offerReader is null)
+        {
+            return Result.Failure<IssueReportResponse>(
+                new Error("moderation.offer_reader_unavailable", "Offer context reader is not configured."));
+        }
+
+        var offer = await offerReader.GetOfferContextAsync(offerId, cancellationToken);
+        if (offer is null)
+        {
+            return Result.Failure<IssueReportResponse>(
+                new Error("offers.not_found", "Food offer was not found."));
+        }
+
+        if (!offer.IsPubliclyVisible)
+        {
+            return Result.Failure<IssueReportResponse>(
+                new Error("moderation.offer_not_visible", "Only publicly visible offers can be reported."));
+        }
+
+        var now = timeProvider.GetUtcNow();
+
+        if (await repository.ExistsOpenReportByReporterForOfferAsync(actorAccountId, offerId, cancellationToken))
+        {
+            return Result.Failure<IssueReportResponse>(
+                new Error("moderation.duplicate_open_report", "You already have an open report for this offer."));
+        }
+
+        var recentCount = await repository.CountRecentReportsByReporterAsync(
+            actorAccountId,
+            now.AddMinutes(-RateLimitWindowMinutes),
+            cancellationToken);
+
+        if (recentCount >= MaxReportsPerWindow)
+        {
+            return Result.Failure<IssueReportResponse>(
+                new Error("moderation.rate_limit_exceeded", "Issue reporting rate limit exceeded. Please try again later."));
+        }
+
+        var created = IssueReport.Create(
+            actorAccountId,
+            null,
+            IssueTargetKind.Offer,
+            offer.OfferId,
+            null,
+            null,
+            offer.DonorOrganizationId,
+            request.IssueType,
+            request.Description,
+            now);
+
+        if (created.IsFailure)
+        {
+            return Result.Failure<IssueReportResponse>(created.Error);
+        }
+
+        var audit = IssueAuditRecord.Create(
+            created.Value.Id,
+            actorAccountId,
+            "OfferIssueReported",
+            null,
+            created.Value.Status,
+            $"Reported offer issue '{request.IssueType}' for offer {offer.OfferId:N}.",
             now);
 
         var persist = await repository.CreateAsync(created.Value, audit, cancellationToken);
