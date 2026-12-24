@@ -115,6 +115,38 @@ public static class ClaimsEndpoints
                 return result.IsFailure ? MapClaimError(result.Error) : Results.Ok(result.Value);
             });
 
+        claims.MapPost("/{claimId:guid}/approve", async (
+                Guid claimId,
+                ClaimsPrincipal user,
+                IClaimDecisionService decisionService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await decisionService.ApproveClaimAsync(accountId, claimId, cancellationToken);
+                return result.IsFailure ? MapClaimError(result.Error) : Results.Ok(result.Value);
+            });
+
+        claims.MapPost("/{claimId:guid}/reject", async (
+                Guid claimId,
+                RejectClaimRequest request,
+                ClaimsPrincipal user,
+                IClaimDecisionService decisionService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await decisionService.RejectClaimAsync(accountId, claimId, request.Reason, cancellationToken);
+                return result.IsFailure ? MapClaimError(result.Error) : Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<RejectClaimRequest>>();
+
         return v1;
     }
 
@@ -139,7 +171,9 @@ public static class ClaimsEndpoints
                 or "claims.unit_mismatch"
                 or "claims.idempotency_conflict"
                 or "claims.stale_offer_quantity"
-                or "claims.concurrent_conflict" => StatusCodes.Status409Conflict,
+                or "claims.concurrent_conflict"
+                or "claims.invalid_transition"
+                or "claims.reservation_not_active" => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest
         };
 
@@ -170,5 +204,18 @@ public sealed class CreateClaimRequestValidator : AbstractValidator<CreateClaimR
         RuleFor(x => x.ExpectedConcurrencyVersion)
             .GreaterThan(0)
             .When(x => x.ExpectedConcurrencyVersion.HasValue);
+    }
+}
+
+/// <summary>
+/// FluentValidation rules for <see cref="RejectClaimRequest"/>.
+/// </summary>
+public sealed class RejectClaimRequestValidator : AbstractValidator<RejectClaimRequest>
+{
+    public RejectClaimRequestValidator()
+    {
+        RuleFor(x => x.Reason)
+            .NotEmpty()
+            .MaximumLength(FoodLoop.Modules.Claims.Domain.Claim.MaxCancellationReasonLength);
     }
 }

@@ -63,6 +63,9 @@ public sealed class ClaimsDbContext(DbContextOptions<ClaimsDbContext> options) :
             entity.Property(e => e.ClaimedQuantity).HasPrecision(18, Claim.QuantityScale).IsRequired();
             entity.Property(e => e.UnitCode).HasMaxLength(Claim.MaxUnitCodeLength).IsRequired();
             entity.Property(e => e.PickupDeadlineUtc).IsRequired();
+            entity.Property(e => e.AcceptedAtUtc);
+            entity.Property(e => e.RejectionReason).HasMaxLength(Claim.MaxCancellationReasonLength);
+            entity.Property(e => e.RejectedAtUtc);
             entity.Property(e => e.HoldExpiresAtUtc).IsRequired();
             entity.Property(e => e.IdempotencyKey).HasMaxLength(Claim.MaxIdempotencyKeyLength);
             entity.Property(e => e.PayloadFingerprint).HasMaxLength(Claim.MaxFingerprintLength);
