@@ -34,6 +34,9 @@ public sealed class ModerationHandoverIssueReportingTests
         public Task<Result> AddEvidenceAsync(IssueEvidence evidence, IssueAuditRecord auditRecord, CancellationToken cancellationToken)
             => Task.FromResult(Result.Success());
 
+        public Task<Result<T>> ExecuteWithRowLockAsync<T>(Guid issueId, Func<IssueReport, CancellationToken, Task<Result<(T Value, IssueAuditRecord Audit)>>> action, CancellationToken cancellationToken)
+            => Task.FromResult(Result.Failure<T>(new Error("moderation.not_found", "Not found.")));
+
         public Task<Result> CreateAsync(IssueReport report, IssueAuditRecord auditRecord, CancellationToken cancellationToken)
         {
             Reports.Add(report);

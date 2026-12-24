@@ -29,6 +29,11 @@ public interface IIssueReportRepository
     Task<Result> CreateAsync(IssueReport report, IssueAuditRecord auditRecord, CancellationToken cancellationToken);
 
     Task<Result> AddEvidenceAsync(IssueEvidence evidence, IssueAuditRecord auditRecord, CancellationToken cancellationToken);
+
+    Task<Result<T>> ExecuteWithRowLockAsync<T>(
+        Guid issueId,
+        Func<IssueReport, CancellationToken, Task<Result<(T Value, IssueAuditRecord Audit)>>> action,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -153,6 +158,52 @@ public sealed class IssueReportRepository(ModerationDbContext dbContext) : IIssu
             await dbContext.SaveChangesAsync(cancellationToken);
             await tx.CommitAsync(cancellationToken);
             return Result.Success();
+        }
+        catch (Exception)
+        {
+            await tx.RollbackAsync(cancellationToken);
+            dbContext.ChangeTracker.Clear();
+            throw;
+        }
+    }
+
+    public async Task<Result<T>> ExecuteWithRowLockAsync<T>(
+        Guid issueId,
+        Func<IssueReport, CancellationToken, Task<Result<(T Value, IssueAuditRecord Audit)>>> action,
+        CancellationToken cancellationToken)
+    {
+        await using var tx = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        dbContext.ChangeTracker.Clear();
+        try
+        {
+            var issue = await dbContext.IssueReports
+                .FromSqlInterpolated($"SELECT * FROM moderation.issue_reports WHERE \"Id\" = {issueId} FOR UPDATE")
+                .SingleOrDefaultAsync(cancellationToken);
+
+            if (issue is null)
+            {
+                await tx.RollbackAsync(cancellationToken);
+                return Result.Failure<T>(new Error("moderation.not_found", "Issue report was not found."));
+            }
+
+            var outcome = await action(issue, cancellationToken);
+            if (outcome.IsFailure)
+            {
+                await tx.RollbackAsync(cancellationToken);
+                dbContext.ChangeTracker.Clear();
+                return Result.Failure<T>(outcome.Error);
+            }
+
+            dbContext.IssueAuditRecords.Add(outcome.Value.Audit);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await tx.CommitAsync(cancellationToken);
+            return Result.Success(outcome.Value.Value);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await tx.RollbackAsync(cancellationToken);
+            dbContext.ChangeTracker.Clear();
+            return Result.Failure<T>(new Error("moderation.concurrent_conflict", "Issue report was modified concurrently. Please retry."));
         }
         catch (Exception)
         {

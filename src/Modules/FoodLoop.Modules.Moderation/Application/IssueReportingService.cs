@@ -52,6 +52,10 @@ public sealed record AdminIssueDetailResponse(
     IReadOnlyList<IssueEvidenceResponse> Evidences,
     IReadOnlyList<IssueAuditResponse> Audits);
 
+public sealed record TransitionIssueStatusRequest(
+    IssueStatus TargetStatus,
+    string? Reason = null);
+
 public sealed record IssueReportResponse(
     Guid Id,
     Guid ReporterAccountId,
@@ -112,6 +116,12 @@ public interface IIssueReportingService
 
     Task<Result<AdminIssueDetailResponse>> GetAdminIssueDetailAsync(
         Guid issueId,
+        CancellationToken cancellationToken);
+
+    Task<Result<IssueReportResponse>> TransitionIssueStatusAsync(
+        Guid adminAccountId,
+        Guid issueId,
+        TransitionIssueStatusRequest request,
         CancellationToken cancellationToken);
 }
 
@@ -510,6 +520,50 @@ public sealed class IssueReportingService(
                 e.Id, e.IssueReportId, e.ContentType, e.SizeBytes, e.OriginalFileName, e.UploadedAtUtc)).ToList(),
             audits.Select(a => new IssueAuditResponse(
                 a.Id, a.ActorAccountId, a.Action, a.PreviousStatus, a.NewStatus, a.Summary, a.OccurredAtUtc)).ToList()));
+    }
+
+    public Task<Result<IssueReportResponse>> TransitionIssueStatusAsync(
+        Guid adminAccountId,
+        Guid issueId,
+        TransitionIssueStatusRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (adminAccountId == Guid.Empty || issueId == Guid.Empty)
+        {
+            return Task.FromResult(Result.Failure<IssueReportResponse>(
+                new Error("moderation.invalid_identifiers", "AdminAccountId and IssueId are required.")));
+        }
+
+        return repository.ExecuteWithRowLockAsync<IssueReportResponse>(
+            issueId,
+            (issue, _) =>
+            {
+                var now = timeProvider.GetUtcNow();
+                var prevStatus = issue.Status;
+                var transition = issue.TransitionTo(request.TargetStatus, request.Reason, adminAccountId, now);
+                if (transition.IsFailure)
+                {
+                    return Task.FromResult(Result.Failure<(IssueReportResponse, IssueAuditRecord)>(transition.Error));
+                }
+
+                var summary = string.IsNullOrWhiteSpace(request.Reason)
+                    ? $"Transitioned issue from '{prevStatus}' to '{issue.Status}'."
+                    : $"Transitioned issue from '{prevStatus}' to '{issue.Status}': {request.Reason.Trim()}";
+
+                var audit = IssueAuditRecord.Create(
+                    issue.Id,
+                    adminAccountId,
+                    $"IssueTransitionedTo{issue.Status}",
+                    prevStatus,
+                    issue.Status,
+                    summary,
+                    now);
+
+                return Task.FromResult(Result.Success((ToResponse(issue), audit)));
+            },
+            cancellationToken);
     }
 
     private async Task<(bool Allowed, Guid? ReporterOrgId, Guid? TargetOrgId)> ResolveHandoverReporterAsync(

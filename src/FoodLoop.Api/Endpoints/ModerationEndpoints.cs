@@ -165,6 +165,23 @@ public static class ModerationEndpoints
                 return result.IsFailure ? MapModerationError(result.Error) : Results.Ok(result.Value);
             });
 
+        adminIssues.MapPost("/{issueId:guid}/transition", async (
+                Guid issueId,
+                TransitionIssueStatusRequest request,
+                ClaimsPrincipal user,
+                IIssueReportingService reportingService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var adminAccountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await reportingService.TransitionIssueStatusAsync(adminAccountId, issueId, request, cancellationToken);
+                return result.IsFailure ? MapModerationError(result.Error) : Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<TransitionIssueStatusRequest>>();
+
         return v1;
     }
 
@@ -182,7 +199,7 @@ public static class ModerationEndpoints
         {
             "pickup.not_found" or "offers.not_found" or "moderation.not_found" or "moderation.evidence_not_found" => StatusCodes.Status404NotFound,
             "moderation.forbidden" or "moderation.offer_not_visible" => StatusCodes.Status403Forbidden,
-            "moderation.invalid_transition" or "moderation.duplicate_open_report" => StatusCodes.Status409Conflict,
+            "moderation.invalid_transition" or "moderation.duplicate_open_report" or "moderation.concurrent_conflict" => StatusCodes.Status409Conflict,
             "moderation.rate_limit_exceeded" => StatusCodes.Status429TooManyRequests,
             _ => StatusCodes.Status400BadRequest
         };
@@ -210,5 +227,16 @@ public sealed class ReportOfferIssueRequestValidator : AbstractValidator<ReportO
     {
         RuleFor(x => x.IssueType).IsInEnum();
         RuleFor(x => x.Description).NotEmpty().MaximumLength(IssueReport.MaxDescriptionLength);
+    }
+}
+
+public sealed class TransitionIssueStatusRequestValidator : AbstractValidator<TransitionIssueStatusRequest>
+{
+    public TransitionIssueStatusRequestValidator()
+    {
+        RuleFor(x => x.TargetStatus).IsInEnum();
+        RuleFor(x => x.Reason)
+            .MaximumLength(IssueReport.MaxResolutionReasonLength)
+            .When(x => x.Reason is not null);
     }
 }
