@@ -3,8 +3,11 @@ using FoodLoop.Modules.Claims.Domain;
 using FoodLoop.Modules.Claims.Persistence;
 using FoodLoop.SharedKernel;
 using FoodLoop.SharedKernel.Contracts;
+using Microsoft.Extensions.Options;
 
 namespace FoodLoop.Modules.Claims.Application;
+
+public sealed record ApproveClaimRequest(decimal? ApprovedQuantity = null);
 
 public sealed record RejectClaimRequest(string Reason);
 
@@ -13,7 +16,8 @@ public interface IClaimDecisionService
     Task<Result<ClaimResponse>> ApproveClaimAsync(
         Guid actorAccountId,
         Guid claimId,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        decimal? approvedQuantity = null);
 
     Task<Result<ClaimResponse>> RejectClaimAsync(
         Guid actorAccountId,
@@ -29,12 +33,14 @@ public sealed class ClaimDecisionService(
     IClaimDecisionRepository decisionRepository,
     IDonorOrganizationGuard donorGuard,
     IOfferInventoryReservationStore reservationStore,
-    TimeProvider timeProvider) : IClaimDecisionService
+    TimeProvider timeProvider,
+    IOptions<ClaimOptions>? options = null) : IClaimDecisionService
 {
     public Task<Result<ClaimResponse>> ApproveClaimAsync(
         Guid actorAccountId,
         Guid claimId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        decimal? approvedQuantity = null)
     {
         if (claimId == Guid.Empty)
         {
@@ -53,24 +59,35 @@ public sealed class ClaimDecisionService(
                         MapDonorAccessError(access));
                 }
 
+                if (approvedQuantity.HasValue && approvedQuantity.Value < claim.ClaimedQuantity && !(options?.Value.AllowPartialApproval ?? true))
+                {
+                    return Result.Failure<(ClaimResponse, ClaimAuditRecord, ClaimOutboxEvent, Func<Task<Result>>?)>(
+                        new Error("claims.partial_approval_disabled", "Partial claim approval is disabled by policy."));
+                }
+
                 var now = timeProvider.GetUtcNow();
                 var prevStatus = claim.Status;
-                var acceptResult = claim.Accept(reservation, actorAccountId, now);
+                var acceptResult = claim.AcceptWithPartial(reservation, actorAccountId, now, approvedQuantity);
                 if (acceptResult.IsFailure)
                 {
                     return Result.Failure<(ClaimResponse, ClaimAuditRecord, ClaimOutboxEvent, Func<Task<Result>>?)>(
                         acceptResult.Error);
                 }
 
+                var excessQuantity = acceptResult.Value;
+                var eventType = excessQuantity > 0m ? "ClaimPartiallyAccepted" : "ClaimAccepted";
+
                 var audit = ClaimAuditRecord.Create(
                     claim.Id,
                     claim.OfferId,
                     actorAccountId,
-                    "ClaimAccepted",
+                    eventType,
                     prevStatus,
                     ClaimStatus.Accepted,
                     claim.ClaimedQuantity,
-                    $"Donor approved claim {claim.Id:N}.",
+                    excessQuantity > 0m
+                        ? $"Donor partially approved claim {claim.Id:N} for {claim.ClaimedQuantity} {claim.UnitCode} (released excess {excessQuantity})."
+                        : $"Donor approved claim {claim.Id:N}.",
                     now);
 
                 var outbox = ClaimOutboxEvent.Create(
@@ -83,12 +100,28 @@ public sealed class ClaimDecisionService(
                         offerId = claim.OfferId,
                         donorOrganizationId = claim.DonorOrganizationId,
                         recipientOrganizationId = claim.RecipientOrganizationId,
+                        acceptedQuantity = claim.ClaimedQuantity,
+                        releasedExcessQuantity = excessQuantity,
                         acceptedAtUtc = claim.AcceptedAtUtc
                     }),
                     now);
 
+                Func<Task<Result>>? releaseExcess = excessQuantity > 0m
+                    ? async () =>
+                    {
+                        var rel = await reservationStore.ReleaseWithRowLockAsync(
+                            claim.OfferId,
+                            excessQuantity,
+                            actorAccountId,
+                            now,
+                            ct);
+
+                        return rel.IsFailure ? Result.Failure(rel.Error) : Result.Success();
+                    }
+                    : null;
+
                 return Result.Success<(ClaimResponse, ClaimAuditRecord, ClaimOutboxEvent, Func<Task<Result>>?)>(
-                    (ClaimService.ToResponse(claim), audit, outbox, null));
+                    (ClaimService.ToResponse(claim), audit, outbox, releaseExcess));
             },
             cancellationToken);
     }

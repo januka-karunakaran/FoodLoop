@@ -73,6 +73,18 @@ public sealed class InventoryReservation
         };
     }
 
+    internal void ReduceReservedQuantity(decimal newQuantity, DateTimeOffset utcNow)
+    {
+        if (newQuantity <= 0m || newQuantity > ReservedQuantity || decimal.Round(newQuantity, Claim.QuantityScale) != newQuantity)
+        {
+            throw new ArgumentOutOfRangeException(nameof(newQuantity), "New reserved quantity must be positive and cannot exceed current reserved quantity.");
+        }
+
+        ReservedQuantity = newQuantity;
+        UpdatedAtUtc = utcNow;
+        ConcurrencyVersion++;
+    }
+
     internal void MarkReleased(DateTimeOffset utcNow)
     {
         Status = ReservationStatus.Released;
