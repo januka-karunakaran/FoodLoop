@@ -25,6 +25,12 @@ public sealed class ModerationIssueEvidenceIsolationTests
         public Task<IssueEvidence?> FindEvidenceByIdAsync(Guid issueId, Guid evidenceId, CancellationToken cancellationToken)
             => Task.FromResult(Evidences.FirstOrDefault(e => e.Id == evidenceId && e.IssueReportId == issueId));
 
+        public Task<(IReadOnlyList<IssueReport> Items, int TotalCount)> QueryQueueAsync(IssueStatus? status, IssueType? issueType, IssueTargetKind? targetKind, int page, int pageSize, CancellationToken cancellationToken)
+            => Task.FromResult<(IReadOnlyList<IssueReport>, int)>(([report], 1));
+
+        public Task<(IssueReport Report, IReadOnlyList<IssueEvidence> Evidences, IReadOnlyList<IssueAuditRecord> Audits)?> GetDetailAsync(Guid issueId, CancellationToken cancellationToken)
+            => Task.FromResult<(IssueReport, IReadOnlyList<IssueEvidence>, IReadOnlyList<IssueAuditRecord>)?>(null);
+
         public Task<Result> CreateAsync(IssueReport r, IssueAuditRecord auditRecord, CancellationToken cancellationToken)
             => Task.FromResult(Result.Success());
 

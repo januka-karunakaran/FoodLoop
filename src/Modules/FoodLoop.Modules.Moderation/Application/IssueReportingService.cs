@@ -25,6 +25,33 @@ public sealed record IssueEvidenceDownload(
     StoredObjectContent ObjectContent,
     string OriginalFileName);
 
+public sealed record AdminIssueQueueFilter(
+    IssueStatus? Status = null,
+    IssueType? IssueType = null,
+    IssueTargetKind? TargetKind = null,
+    int Page = 1,
+    int PageSize = 20);
+
+public sealed record PagedIssueQueueResponse(
+    IReadOnlyList<IssueReportResponse> Items,
+    int TotalCount,
+    int Page,
+    int PageSize);
+
+public sealed record IssueAuditResponse(
+    Guid Id,
+    Guid? ActorAccountId,
+    string Action,
+    IssueStatus? PreviousStatus,
+    IssueStatus NewStatus,
+    string Summary,
+    DateTimeOffset OccurredAtUtc);
+
+public sealed record AdminIssueDetailResponse(
+    IssueReportResponse Report,
+    IReadOnlyList<IssueEvidenceResponse> Evidences,
+    IReadOnlyList<IssueAuditResponse> Audits);
+
 public sealed record IssueReportResponse(
     Guid Id,
     Guid ReporterAccountId,
@@ -77,6 +104,14 @@ public interface IIssueReportingService
         Guid issueId,
         Guid evidenceId,
         bool isAdministrator,
+        CancellationToken cancellationToken);
+
+    Task<Result<PagedIssueQueueResponse>> GetAdminQueueAsync(
+        AdminIssueQueueFilter filter,
+        CancellationToken cancellationToken);
+
+    Task<Result<AdminIssueDetailResponse>> GetAdminIssueDetailAsync(
+        Guid issueId,
         CancellationToken cancellationToken);
 }
 
@@ -425,6 +460,56 @@ public sealed class IssueReportingService(
         }
 
         return Result.Success(new IssueEvidenceDownload(stored, evidence.OriginalFileName));
+    }
+
+    public async Task<Result<PagedIssueQueueResponse>> GetAdminQueueAsync(
+        AdminIssueQueueFilter filter,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+
+        var page = filter.Page < 1 ? 1 : filter.Page;
+        var pageSize = filter.PageSize is < 1 or > 100 ? 20 : filter.PageSize;
+
+        var (items, totalCount) = await repository.QueryQueueAsync(
+            filter.Status,
+            filter.IssueType,
+            filter.TargetKind,
+            page,
+            pageSize,
+            cancellationToken);
+
+        return Result.Success(new PagedIssueQueueResponse(
+            items.Select(ToResponse).ToList(),
+            totalCount,
+            page,
+            pageSize));
+    }
+
+    public async Task<Result<AdminIssueDetailResponse>> GetAdminIssueDetailAsync(
+        Guid issueId,
+        CancellationToken cancellationToken)
+    {
+        if (issueId == Guid.Empty)
+        {
+            return Result.Failure<AdminIssueDetailResponse>(
+                new Error("moderation.invalid_identifiers", "IssueId is required."));
+        }
+
+        var detail = await repository.GetDetailAsync(issueId, cancellationToken);
+        if (detail is null)
+        {
+            return Result.Failure<AdminIssueDetailResponse>(
+                new Error("moderation.not_found", "Issue report was not found."));
+        }
+
+        var (report, evidences, audits) = detail.Value;
+        return Result.Success(new AdminIssueDetailResponse(
+            ToResponse(report),
+            evidences.Select(e => new IssueEvidenceResponse(
+                e.Id, e.IssueReportId, e.ContentType, e.SizeBytes, e.OriginalFileName, e.UploadedAtUtc)).ToList(),
+            audits.Select(a => new IssueAuditResponse(
+                a.Id, a.ActorAccountId, a.Action, a.PreviousStatus, a.NewStatus, a.Summary, a.OccurredAtUtc)).ToList()));
     }
 
     private async Task<(bool Allowed, Guid? ReporterOrgId, Guid? TargetOrgId)> ResolveHandoverReporterAsync(

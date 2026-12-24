@@ -5,6 +5,7 @@ using FoodLoop.Api.Conventions;
 using FoodLoop.Modules.Moderation.Application;
 using FoodLoop.Modules.Moderation.Domain;
 using FoodLoop.SharedKernel;
+using Microsoft.AspNetCore.Authorization;
 
 namespace FoodLoop.Api.Endpoints;
 
@@ -131,6 +132,37 @@ public static class ModerationEndpoints
                     result.Value.ObjectContent.ContentType,
                     fileDownloadName: result.Value.OriginalFileName,
                     enableRangeProcessing: false);
+            });
+
+        var adminIssues = v1.MapGroup("/admin/issues")
+            .RequireAuthorization(new AuthorizeAttribute { Roles = "Administrator" });
+
+        adminIssues.MapGet("/", async (
+                IssueStatus? status,
+                IssueType? issueType,
+                IssueTargetKind? targetKind,
+                int? page,
+                int? pageSize,
+                IIssueReportingService reportingService,
+                CancellationToken cancellationToken) =>
+            {
+                var filter = new AdminIssueQueueFilter(
+                    status,
+                    issueType,
+                    targetKind,
+                    page ?? 1,
+                    pageSize ?? 20);
+                var result = await reportingService.GetAdminQueueAsync(filter, cancellationToken);
+                return result.IsFailure ? MapModerationError(result.Error) : Results.Ok(result.Value);
+            });
+
+        adminIssues.MapGet("/{issueId:guid}", async (
+                Guid issueId,
+                IIssueReportingService reportingService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await reportingService.GetAdminIssueDetailAsync(issueId, cancellationToken);
+                return result.IsFailure ? MapModerationError(result.Error) : Results.Ok(result.Value);
             });
 
         return v1;
