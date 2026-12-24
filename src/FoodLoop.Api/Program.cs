@@ -19,6 +19,7 @@ using FoodLoop.Modules.Pickup;
 using FoodLoop.Modules.Reporting;
 using FoodLoop.Modules.Safety;
 using FoodLoop.SharedKernel;
+using Hangfire;
 using System.IdentityModel.Tokens.Jwt;
 using System.Threading.RateLimiting;
 using FoodLoop.Modules.Identity.Application;
@@ -217,6 +218,14 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseFoodLoopHangfireDashboard(builder.Configuration);
+
+if (app.Services.GetService<IRecurringJobManager>() is { } recurringJobs)
+{
+    recurringJobs.AddOrUpdate<FoodLoop.Modules.Claims.Application.IReservationExpiryService>(
+        "claims-expire-reservations",
+        service => service.ProcessExpiredReservationsAsync(CancellationToken.None),
+        Cron.Minutely());
+}
 
 if (app.Environment.IsDevelopment())
 {

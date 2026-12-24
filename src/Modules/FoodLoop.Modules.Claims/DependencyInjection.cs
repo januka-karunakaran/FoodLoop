@@ -40,9 +40,11 @@ public static class DependencyInjection
         services.AddScoped<IClaimReservationRepository, ClaimReservationRepository>();
         services.AddScoped<IClaimQueryRepository, ClaimQueryRepository>();
         services.AddScoped<IClaimDecisionRepository, ClaimDecisionRepository>();
+        services.AddScoped<IReservationExpiryRepository, ReservationExpiryRepository>();
         services.AddScoped<IClaimService, ClaimService>();
         services.AddScoped<IClaimQueryService, ClaimQueryService>();
         services.AddScoped<IClaimDecisionService, ClaimDecisionService>();
+        services.AddScoped<IReservationExpiryService, ReservationExpiryService>();
 
         return services;
     }
