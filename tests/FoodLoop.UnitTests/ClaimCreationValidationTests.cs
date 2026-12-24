@@ -20,7 +20,7 @@ public sealed class ClaimCreationValidationTests
         public int ReleaseCalls { get; private set; }
 
         public Task<Result<OfferReservationAllocationResult>> AllocateWithRowLockAsync(
-            Guid offerId, decimal quantity, string? expectedUnitCode, Guid actorAccountId, DateTimeOffset utcNow, CancellationToken cancellationToken)
+            Guid offerId, decimal quantity, string? expectedUnitCode, Guid actorAccountId, DateTimeOffset utcNow, CancellationToken cancellationToken, int? expectedConcurrencyVersion = null)
         {
             if (quantity > available)
             {

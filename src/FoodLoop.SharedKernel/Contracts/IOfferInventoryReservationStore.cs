@@ -25,7 +25,8 @@ public interface IOfferInventoryReservationStore
         string? expectedUnitCode,
         Guid actorAccountId,
         DateTimeOffset utcNow,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        int? expectedConcurrencyVersion = null);
 
     Task<Result<OfferReservationReleaseResult>> ReleaseWithRowLockAsync(
         Guid offerId,
