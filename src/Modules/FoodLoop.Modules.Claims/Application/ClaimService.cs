@@ -189,21 +189,34 @@ public sealed class ClaimService(
             holdExpires,
             now);
 
+        var autoAccepted = options.Value.ShouldAutoAccept(request.Quantity);
+        if (autoAccepted)
+        {
+            var acceptResult = claim.Accept(reservation, actorAccountId, now);
+            if (acceptResult.IsFailure)
+            {
+                await reservationStore.ReleaseWithRowLockAsync(request.OfferId, request.Quantity, actorAccountId, now, cancellationToken);
+                return Result.Failure<ClaimResponse>(acceptResult.Error);
+            }
+        }
+
         var audit = ClaimAuditRecord.Create(
             claim.Id,
             alloc.OfferId,
             actorAccountId,
-            "ClaimReserved",
-            null,
-            ClaimStatus.Reserved,
+            autoAccepted ? "ClaimAutoAccepted" : "ClaimReserved",
+            autoAccepted ? ClaimStatus.Reserved : null,
+            claim.Status,
             request.Quantity,
-            $"Reserved {request.Quantity} {alloc.UnitCode} for recipient {request.RecipientOrganizationId:N}.",
+            autoAccepted
+                ? $"Auto-accepted {request.Quantity} {alloc.UnitCode} for recipient {request.RecipientOrganizationId:N}."
+                : $"Reserved {request.Quantity} {alloc.UnitCode} for recipient {request.RecipientOrganizationId:N}.",
             now);
 
         var outbox = ClaimOutboxEvent.Create(
             claim.Id,
             alloc.OfferId,
-            "ClaimReserved",
+            autoAccepted ? "ClaimAccepted" : "ClaimReserved",
             JsonSerializer.Serialize(new
             {
                 claimId = claim.Id,
@@ -212,7 +225,8 @@ public sealed class ClaimService(
                 recipientOrganizationId = request.RecipientOrganizationId,
                 quantity = request.Quantity,
                 unitCode = alloc.UnitCode,
-                holdExpiresAtUtc = holdExpires
+                holdExpiresAtUtc = holdExpires,
+                acceptedAtUtc = claim.AcceptedAtUtc
             }),
             now);
 

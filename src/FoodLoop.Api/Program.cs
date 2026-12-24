@@ -72,6 +72,8 @@ builder.Services.AddOptions<FoodLoop.Modules.Safety.Options.SafetyValidationOpti
     .BindConfiguration(FoodLoop.Modules.Safety.Options.SafetyValidationOptions.SectionName)
     .ValidateDataAnnotations()
     .ValidateOnStart();
+builder.Services.AddOptions<FoodLoop.Modules.Claims.Application.ClaimOptions>()
+    .BindConfiguration(FoodLoop.Modules.Claims.Application.ClaimOptions.SectionName);
 
 var jwtOptions = builder.Configuration
     .GetSection(JwtOptions.SectionName)
