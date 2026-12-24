@@ -47,6 +47,74 @@ public static class ClaimsEndpoints
             })
             .AddEndpointFilter<ValidationFilter<CreateClaimRequest>>();
 
+        claims.MapGet("/recipient/{recipientOrganizationId:guid}", async (
+                Guid recipientOrganizationId,
+                ClaimStatus? status,
+                int? page,
+                int? pageSize,
+                ClaimsPrincipal user,
+                IClaimQueryService queryService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await queryService.ListRecipientClaimsAsync(
+                    accountId,
+                    recipientOrganizationId,
+                    status,
+                    page ?? 1,
+                    pageSize ?? ClaimQueryService.DefaultPageSize,
+                    cancellationToken);
+
+                return result.IsFailure ? MapClaimError(result.Error) : Results.Ok(result.Value);
+            });
+
+        claims.MapGet("/donor/{donorOrganizationId:guid}", async (
+                Guid donorOrganizationId,
+                Guid? offerId,
+                ClaimStatus? status,
+                int? page,
+                int? pageSize,
+                ClaimsPrincipal user,
+                IClaimQueryService queryService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await queryService.ListDonorClaimsAsync(
+                    accountId,
+                    donorOrganizationId,
+                    offerId,
+                    status,
+                    page ?? 1,
+                    pageSize ?? ClaimQueryService.DefaultPageSize,
+                    cancellationToken);
+
+                return result.IsFailure ? MapClaimError(result.Error) : Results.Ok(result.Value);
+            });
+
+        claims.MapGet("/{claimId:guid}", async (
+                Guid claimId,
+                ClaimsPrincipal user,
+                IClaimQueryService queryService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var isAdmin = user.IsInRole("Administrator");
+                var result = await queryService.GetClaimByIdAsync(accountId, claimId, isAdmin, cancellationToken);
+                return result.IsFailure ? MapClaimError(result.Error) : Results.Ok(result.Value);
+            });
+
         return v1;
     }
 
