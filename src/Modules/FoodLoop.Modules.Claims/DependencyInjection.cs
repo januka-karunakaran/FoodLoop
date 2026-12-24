@@ -1,3 +1,4 @@
+using FoodLoop.Modules.Claims.Application;
 using FoodLoop.Modules.Claims.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,7 +36,9 @@ public static class DependencyInjection
         });
 
         services.TryAddSingleton(TimeProvider.System);
+        services.AddOptions<ClaimOptions>();
         services.AddScoped<IClaimReservationRepository, ClaimReservationRepository>();
+        services.AddScoped<IClaimService, ClaimService>();
 
         return services;
     }
