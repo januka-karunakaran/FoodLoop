@@ -18,6 +18,9 @@ public sealed class PickupStateMachineTests
     {
         public PickupCollection? Stored { get; private set; }
 
+        public Task<PickupCollection?> FindByIdAsync(Guid pickupId, CancellationToken cancellationToken)
+            => Task.FromResult(Stored?.Id == pickupId ? Stored : null);
+
         public Task<PickupCollection?> FindByClaimIdAsync(Guid claimId, CancellationToken cancellationToken)
             => Task.FromResult(Stored?.ClaimId == claimId ? Stored : null);
 
@@ -25,6 +28,20 @@ public sealed class PickupStateMachineTests
         {
             Stored = pickup;
             return Task.FromResult(Result.Success());
+        }
+
+        public async Task<Result<T>> ExecuteWithRowLockAsync<T>(
+            Guid pickupId,
+            Func<PickupCollection, CancellationToken, Task<Result<(T Value, PickupAuditRecord Audit)>>> action,
+            CancellationToken cancellationToken)
+        {
+            if (Stored is null || Stored.Id != pickupId)
+            {
+                return Result.Failure<T>(new Error("pickup.not_found", "Pickup was not found."));
+            }
+
+            var outcome = await action(Stored, cancellationToken);
+            return outcome.IsFailure ? Result.Failure<T>(outcome.Error) : Result.Success(outcome.Value.Value);
         }
     }
 

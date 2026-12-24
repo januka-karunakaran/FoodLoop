@@ -109,6 +109,29 @@ public sealed class PickupCollection
         };
     }
 
+    public Result RescheduleWindow(DateTimeOffset scheduledStartUtc, DateTimeOffset scheduledEndUtc, DateTimeOffset utcNow)
+    {
+        if (Status is not (PickupStatus.Scheduled or PickupStatus.CollectorAssigned or PickupStatus.EnRoute))
+        {
+            return Result.Failure(new Error(
+                "pickup.reschedule_not_allowed",
+                $"Pickup window cannot be rescheduled in '{Status}' status."));
+        }
+
+        if (scheduledEndUtc <= scheduledStartUtc)
+        {
+            return Result.Failure(new Error(
+                "pickup.invalid_window",
+                "Pickup window end must be after start."));
+        }
+
+        ScheduledStartUtc = scheduledStartUtc;
+        ScheduledEndUtc = scheduledEndUtc;
+        UpdatedAtUtc = utcNow;
+        ConcurrencyVersion++;
+        return Result.Success();
+    }
+
     public Result TransitionTo(PickupStatus target, DateTimeOffset utcNow)
     {
         var check = PickupLifecycleStateMachine.EnsureCanTransition(Status, target);

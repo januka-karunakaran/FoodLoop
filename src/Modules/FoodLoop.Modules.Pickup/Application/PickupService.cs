@@ -10,6 +10,10 @@ public sealed record InitializePickupRequest(
     DateTimeOffset? ScheduledStartUtc = null,
     DateTimeOffset? ScheduledEndUtc = null);
 
+public sealed record ReschedulePickupWindowRequest(
+    DateTimeOffset ScheduledStartUtc,
+    DateTimeOffset ScheduledEndUtc);
+
 public sealed record PickupResponse(
     Guid Id,
     Guid ClaimId,
@@ -31,15 +35,29 @@ public interface IPickupService
         Guid actorAccountId,
         InitializePickupRequest request,
         CancellationToken cancellationToken);
+
+    Task<Result<PickupResponse>> ReschedulePickupWindowAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        ReschedulePickupWindowRequest request,
+        CancellationToken cancellationToken);
+
+    Task<Result<PickupResponse>> GetPickupByIdAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        bool isAdministrator,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
-/// Orchestrates pickup initialization linked strictly to accepted claims.
+/// Orchestrates pickup initialization, window scheduling/rescheduling, and scoped pickup queries.
 /// </summary>
 public sealed class PickupService(
     IAcceptedClaimPickupReader claimReader,
     IPickupRepository repository,
-    TimeProvider timeProvider) : IPickupService
+    TimeProvider timeProvider,
+    IRecipientOrganizationGuard? recipientGuard = null,
+    IDonorOrganizationGuard? donorGuard = null) : IPickupService
 {
     public async Task<Result<PickupResponse>> InitializePickupAsync(
         Guid actorAccountId,
@@ -68,6 +86,20 @@ public sealed class PickupService(
                 $"Pickup can only be initialized for an accepted claim (current status: '{claim.CurrentStatus}')."));
         }
 
+        if (!await IsAuthorizedPartyAsync(actorAccountId, claim.RecipientOrganizationId, claim.DonorOrganizationId, cancellationToken))
+        {
+            return Result.Failure<PickupResponse>(
+                new Error("pickup.forbidden", "Only the owning recipient or donor organization can schedule pickup."));
+        }
+
+        var now = timeProvider.GetUtcNow();
+        if (claim.PickupDeadlineUtc <= now)
+        {
+            return Result.Failure<PickupResponse>(new Error(
+                "pickup.claim_expired",
+                "Claim pickup deadline has already elapsed."));
+        }
+
         var existing = await repository.FindByClaimIdAsync(request.ClaimId, cancellationToken);
         if (existing is not null)
         {
@@ -75,15 +107,14 @@ public sealed class PickupService(
                 new Error("pickup.already_exists", "A pickup record already exists for this claim."));
         }
 
-        var now = timeProvider.GetUtcNow();
         var start = request.ScheduledStartUtc ?? now;
         var end = request.ScheduledEndUtc ?? claim.PickupDeadlineUtc;
 
-        if (end <= start || end > claim.PickupDeadlineUtc)
+        if (start < now.AddMinutes(-1) || end <= start || end > claim.PickupDeadlineUtc)
         {
             return Result.Failure<PickupResponse>(new Error(
                 "pickup.invalid_window",
-                "Pickup window must have end after start and cannot exceed the claim pickup deadline."));
+                "Pickup window must not start in the past, must end after start, and cannot exceed the claim pickup deadline."));
         }
 
         var pickup = PickupCollection.CreateScheduled(
@@ -114,6 +145,132 @@ public sealed class PickupService(
         }
 
         return Result.Success(ToResponse(pickup));
+    }
+
+    public Task<Result<PickupResponse>> ReschedulePickupWindowAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        ReschedulePickupWindowRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (pickupId == Guid.Empty)
+        {
+            return Task.FromResult(Result.Failure<PickupResponse>(
+                new Error("pickup.invalid_identifiers", "PickupId is required.")));
+        }
+
+        return repository.ExecuteWithRowLockAsync<PickupResponse>(
+            pickupId,
+            async (pickup, ct) =>
+            {
+                if (!await IsAuthorizedPartyAsync(actorAccountId, pickup.RecipientOrganizationId, pickup.DonorOrganizationId, ct))
+                {
+                    return Result.Failure<(PickupResponse, PickupAuditRecord)>(
+                        new Error("pickup.forbidden", "Only the owning recipient or donor organization can reschedule pickup."));
+                }
+
+                var now = timeProvider.GetUtcNow();
+                var claim = await claimReader.GetClaimForPickupAsync(pickup.ClaimId, ct);
+                if (claim is null || !claim.IsAccepted)
+                {
+                    return Result.Failure<(PickupResponse, PickupAuditRecord)>(
+                        new Error("pickup.claim_not_accepted", "Linked claim is no longer in Accepted status."));
+                }
+
+                if (claim.PickupDeadlineUtc <= now)
+                {
+                    return Result.Failure<(PickupResponse, PickupAuditRecord)>(
+                        new Error("pickup.claim_expired", "Claim pickup deadline has already elapsed."));
+                }
+
+                if (request.ScheduledStartUtc < now || request.ScheduledEndUtc <= request.ScheduledStartUtc || request.ScheduledEndUtc > claim.PickupDeadlineUtc)
+                {
+                    return Result.Failure<(PickupResponse, PickupAuditRecord)>(new Error(
+                        "pickup.invalid_window",
+                        "Rescheduled window must not start in the past, must end after start, and cannot exceed the claim pickup deadline."));
+                }
+
+                var reschedule = pickup.RescheduleWindow(request.ScheduledStartUtc, request.ScheduledEndUtc, now);
+                if (reschedule.IsFailure)
+                {
+                    return Result.Failure<(PickupResponse, PickupAuditRecord)>(reschedule.Error);
+                }
+
+                var audit = PickupAuditRecord.Create(
+                    pickup.Id,
+                    pickup.ClaimId,
+                    actorAccountId,
+                    "PickupWindowRescheduled",
+                    pickup.Status,
+                    pickup.Status,
+                    $"Rescheduled pickup window to {request.ScheduledStartUtc:O}..{request.ScheduledEndUtc:O}.",
+                    now);
+
+                return Result.Success((ToResponse(pickup), audit));
+            },
+            cancellationToken);
+    }
+
+    public async Task<Result<PickupResponse>> GetPickupByIdAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        bool isAdministrator,
+        CancellationToken cancellationToken)
+    {
+        if (pickupId == Guid.Empty)
+        {
+            return Result.Failure<PickupResponse>(
+                new Error("pickup.invalid_identifiers", "PickupId is required."));
+        }
+
+        var pickup = await repository.FindByIdAsync(pickupId, cancellationToken);
+        if (pickup is null)
+        {
+            return Result.Failure<PickupResponse>(new Error("pickup.not_found", "Pickup was not found."));
+        }
+
+        if (!isAdministrator
+            && !await IsAuthorizedPartyAsync(actorAccountId, pickup.RecipientOrganizationId, pickup.DonorOrganizationId, cancellationToken))
+        {
+            return Result.Failure<PickupResponse>(
+                new Error("pickup.forbidden", "You do not have permission to view this pickup."));
+        }
+
+        return Result.Success(ToResponse(pickup));
+    }
+
+    private async Task<bool> IsAuthorizedPartyAsync(
+        Guid actorAccountId,
+        Guid recipientOrganizationId,
+        Guid donorOrganizationId,
+        CancellationToken cancellationToken)
+    {
+        if (recipientGuard is null && donorGuard is null)
+        {
+            return true;
+        }
+
+        if (recipientGuard is not null)
+        {
+            var recAccess = await recipientGuard.CheckDiscoveryAccessAsync(recipientOrganizationId, actorAccountId, cancellationToken);
+            if (recAccess.Status == RecipientDiscoveryAccessStatus.Allowed)
+            {
+                return true;
+            }
+        }
+
+        if (donorGuard is not null)
+        {
+            var donorAccess = await donorGuard.CheckDraftAccessAsync(donorOrganizationId, actorAccountId, cancellationToken);
+            if (donorAccess.Status == DonorOfferAccessStatus.Allowed)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal static PickupResponse ToResponse(PickupCollection pickup)
