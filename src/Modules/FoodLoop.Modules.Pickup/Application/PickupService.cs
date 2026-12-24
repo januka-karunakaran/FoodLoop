@@ -50,6 +50,16 @@ public interface IPickupService
         AssignCollectorRequest request,
         CancellationToken cancellationToken);
 
+    Task<Result<PickupResponse>> MarkEnRouteAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        CancellationToken cancellationToken);
+
+    Task<Result<PickupResponse>> MarkArrivedAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        CancellationToken cancellationToken);
+
     Task<Result<PickupResponse>> GetPickupByIdAsync(
         Guid actorAccountId,
         Guid pickupId,
@@ -272,6 +282,74 @@ public sealed class PickupService(
                     prevStatus,
                     pickup.Status,
                     $"Assigned collector {request.CollectorAccountId:N} to pickup.",
+                    now);
+
+                return Result.Success((ToResponse(pickup), audit));
+            },
+            cancellationToken);
+    }
+
+    public Task<Result<PickupResponse>> MarkEnRouteAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        CancellationToken cancellationToken)
+        => ExecuteCollectorTransitAsync(actorAccountId, pickupId, isArrival: false, cancellationToken);
+
+    public Task<Result<PickupResponse>> MarkArrivedAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        CancellationToken cancellationToken)
+        => ExecuteCollectorTransitAsync(actorAccountId, pickupId, isArrival: true, cancellationToken);
+
+    private Task<Result<PickupResponse>> ExecuteCollectorTransitAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        bool isArrival,
+        CancellationToken cancellationToken)
+    {
+        if (pickupId == Guid.Empty)
+        {
+            return Task.FromResult(Result.Failure<PickupResponse>(
+                new Error("pickup.invalid_identifiers", "PickupId is required.")));
+        }
+
+        return repository.ExecuteWithRowLockAsync<PickupResponse>(
+            pickupId,
+            async (pickup, ct) =>
+            {
+                if (!pickup.AssignedCollectorAccountId.HasValue || pickup.AssignedCollectorAccountId.Value != actorAccountId)
+                {
+                    return Result.Failure<(PickupResponse, PickupAuditRecord)>(
+                        new Error("pickup.forbidden", "Only the assigned collector can update transit status."));
+                }
+
+                if (recipientGuard is not null)
+                {
+                    var access = await recipientGuard.CheckDiscoveryAccessAsync(pickup.RecipientOrganizationId, actorAccountId, ct);
+                    if (access.Status != RecipientDiscoveryAccessStatus.Allowed)
+                    {
+                        return Result.Failure<(PickupResponse, PickupAuditRecord)>(
+                            new Error("pickup.forbidden", "Collector membership is no longer active."));
+                    }
+                }
+
+                var now = timeProvider.GetUtcNow();
+                var prevStatus = pickup.Status;
+                var transition = isArrival ? pickup.MarkArrived(now) : pickup.MarkEnRoute(now);
+                if (transition.IsFailure)
+                {
+                    return Result.Failure<(PickupResponse, PickupAuditRecord)>(transition.Error);
+                }
+
+                var eventType = isArrival ? "CollectorArrived" : "CollectorEnRoute";
+                var audit = PickupAuditRecord.Create(
+                    pickup.Id,
+                    pickup.ClaimId,
+                    actorAccountId,
+                    eventType,
+                    prevStatus,
+                    pickup.Status,
+                    $"Collector {actorAccountId:N} marked pickup {pickup.Status}.",
                     now);
 
                 return Result.Success((ToResponse(pickup), audit));

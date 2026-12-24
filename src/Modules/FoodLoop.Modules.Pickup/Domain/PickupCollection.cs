@@ -131,6 +131,38 @@ public sealed class PickupCollection
         return Result.Success();
     }
 
+    public Result MarkEnRoute(DateTimeOffset utcNow)
+    {
+        if (Status != PickupStatus.CollectorAssigned)
+        {
+            return Result.Failure(new Error(
+                "pickup.invalid_transition",
+                $"Pickup must be in '{PickupStatus.CollectorAssigned}' status before marking En Route (current: '{Status}')."));
+        }
+
+        Status = PickupStatus.EnRoute;
+        EnRouteAtUtc = utcNow;
+        UpdatedAtUtc = utcNow;
+        ConcurrencyVersion++;
+        return Result.Success();
+    }
+
+    public Result MarkArrived(DateTimeOffset utcNow)
+    {
+        if (Status != PickupStatus.EnRoute)
+        {
+            return Result.Failure(new Error(
+                "pickup.invalid_transition",
+                $"Pickup must be in '{PickupStatus.EnRoute}' status before marking Arrived (current: '{Status}')."));
+        }
+
+        Status = PickupStatus.Arrived;
+        ArrivedAtUtc = utcNow;
+        UpdatedAtUtc = utcNow;
+        ConcurrencyVersion++;
+        return Result.Success();
+    }
+
     public Result RescheduleWindow(DateTimeOffset scheduledStartUtc, DateTimeOffset scheduledEndUtc, DateTimeOffset utcNow)
     {
         if (Status is not (PickupStatus.Scheduled or PickupStatus.CollectorAssigned or PickupStatus.EnRoute))
