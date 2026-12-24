@@ -75,6 +75,10 @@ builder.Services.AddPickupModule(
     databaseOptions.ConnectionString,
     databaseOptions.MaxPoolSize,
     databaseOptions.CommandTimeoutSeconds);
+builder.Services.AddModerationModule(
+    databaseOptions.ConnectionString,
+    databaseOptions.MaxPoolSize,
+    databaseOptions.CommandTimeoutSeconds);
 builder.Services.AddOptions<FoodLoop.Modules.Safety.Options.SafetyValidationOptions>()
     .BindConfiguration(FoodLoop.Modules.Safety.Options.SafetyValidationOptions.SectionName)
     .ValidateDataAnnotations()

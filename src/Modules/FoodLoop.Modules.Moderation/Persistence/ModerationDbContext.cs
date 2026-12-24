@@ -1,0 +1,51 @@
+using FoodLoop.Modules.Moderation.Domain;
+using Microsoft.EntityFrameworkCore;
+
+namespace FoodLoop.Modules.Moderation.Persistence;
+
+/// <summary>
+/// Entity Framework Core DbContext for the Moderation module (<c>moderation</c> schema).
+/// </summary>
+public sealed class ModerationDbContext(DbContextOptions<ModerationDbContext> options) : DbContext(options)
+{
+    public const string Schema = "moderation";
+
+    public DbSet<IssueReport> IssueReports => Set<IssueReport>();
+    public DbSet<IssueAuditRecord> IssueAuditRecords => Set<IssueAuditRecord>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.HasDefaultSchema(Schema);
+
+        modelBuilder.Entity<IssueReport>(entity =>
+        {
+            entity.ToTable("issue_reports");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.TargetKind).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(e => e.IssueType).HasConversion<string>().HasMaxLength(64).IsRequired();
+            entity.Property(e => e.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(e => e.Description).HasMaxLength(IssueReport.MaxDescriptionLength).IsRequired();
+            entity.Property(e => e.ResolutionReason).HasMaxLength(IssueReport.MaxResolutionReasonLength);
+            entity.Property(e => e.ConcurrencyVersion).IsConcurrencyToken();
+
+            entity.HasIndex(e => e.Status);
+            entity.HasIndex(e => e.IssueType);
+            entity.HasIndex(e => e.ReporterAccountId);
+            entity.HasIndex(e => e.OfferId);
+            entity.HasIndex(e => e.ClaimId);
+            entity.HasIndex(e => e.PickupId);
+            entity.HasIndex(e => e.TargetOrganizationId);
+        });
+
+        modelBuilder.Entity<IssueAuditRecord>(entity =>
+        {
+            entity.ToTable("issue_audit_records");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Action).HasMaxLength(IssueAuditRecord.MaxActionLength).IsRequired();
+            entity.Property(e => e.PreviousStatus).HasConversion<string>().HasMaxLength(32);
+            entity.Property(e => e.NewStatus).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(e => e.Summary).HasMaxLength(IssueAuditRecord.MaxSummaryLength).IsRequired();
+            entity.HasIndex(e => e.IssueReportId);
+        });
+    }
+}
