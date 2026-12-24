@@ -38,7 +38,9 @@ public static class DependencyInjection
         services.TryAddSingleton(TimeProvider.System);
         services.AddOptions<ClaimOptions>();
         services.AddScoped<IClaimReservationRepository, ClaimReservationRepository>();
+        services.AddScoped<IClaimQueryRepository, ClaimQueryRepository>();
         services.AddScoped<IClaimService, ClaimService>();
+        services.AddScoped<IClaimQueryService, ClaimQueryService>();
 
         return services;
     }
