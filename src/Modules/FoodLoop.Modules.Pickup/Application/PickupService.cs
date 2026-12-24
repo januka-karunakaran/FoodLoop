@@ -101,6 +101,11 @@ public interface IPickupService
         RecordCollectedQuantityRequest request,
         CancellationToken cancellationToken);
 
+    Task<Result<PickupResponse>> CompleteHandoverAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        CancellationToken cancellationToken);
+
     Task<Result<PickupResponse>> GetPickupByIdAsync(
         Guid actorAccountId,
         Guid pickupId,
@@ -116,7 +121,9 @@ public sealed class PickupService(
     IPickupRepository repository,
     TimeProvider timeProvider,
     IRecipientOrganizationGuard? recipientGuard = null,
-    IDonorOrganizationGuard? donorGuard = null) : IPickupService
+    IDonorOrganizationGuard? donorGuard = null,
+    IPickupCompletionCoordinator? completionCoordinator = null,
+    ISafetyTraceService? safetyTraceService = null) : IPickupService
 {
     public async Task<Result<PickupResponse>> InitializePickupAsync(
         Guid actorAccountId,
@@ -651,6 +658,85 @@ public sealed class PickupService(
                     pickup.Status,
                     pickup.Status,
                     $"Recorded collected quantity {request.ActualCollectedQuantity} of {pickup.ExpectedQuantity} {pickup.UnitCode}.",
+                    now);
+
+                return Result.Success((ToResponse(pickup), audit));
+            },
+            cancellationToken);
+    }
+
+    public Task<Result<PickupResponse>> CompleteHandoverAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        CancellationToken cancellationToken)
+    {
+        if (pickupId == Guid.Empty)
+        {
+            return Task.FromResult(Result.Failure<PickupResponse>(
+                new Error("pickup.invalid_identifiers", "PickupId is required.")));
+        }
+
+        return repository.ExecuteWithRowLockAsync<PickupResponse>(
+            pickupId,
+            async (pickup, ct) =>
+            {
+                if (!await IsAuthorizedPartyAsync(actorAccountId, pickup.RecipientOrganizationId, pickup.DonorOrganizationId, ct))
+                {
+                    return Result.Failure<(PickupResponse, PickupAuditRecord)>(
+                        new Error("pickup.forbidden", "Only active members of the donor or recipient organization can complete handover."));
+                }
+
+                var now = timeProvider.GetUtcNow();
+                var prevStatus = pickup.Status;
+                var completeResult = pickup.CompleteHandover(now);
+                if (completeResult.IsFailure)
+                {
+                    return Result.Failure<(PickupResponse, PickupAuditRecord)>(completeResult.Error);
+                }
+
+                if (completionCoordinator is not null)
+                {
+                    var coordResult = await completionCoordinator.CompleteClaimAndReconcileInventoryAsync(
+                        pickup.ClaimId,
+                        pickup.OfferId,
+                        pickup.Id,
+                        pickup.ActualCollectedQuantity!.Value,
+                        actorAccountId,
+                        now,
+                        ct);
+
+                    if (coordResult.IsFailure)
+                    {
+                        return Result.Failure<(PickupResponse, PickupAuditRecord)>(coordResult.Error);
+                    }
+                }
+
+                if (safetyTraceService is not null)
+                {
+                    var traceResult = await safetyTraceService.LinkCollectionAsync(pickup.OfferId, pickup.Id, actorAccountId, ct);
+                    if (traceResult.IsFailure && traceResult.Error.Code == "safety.trace_claim_required_before_collection")
+                    {
+                        var linkClaimResult = await safetyTraceService.LinkClaimAsync(pickup.OfferId, pickup.ClaimId, actorAccountId, ct);
+                        if (linkClaimResult.IsSuccess)
+                        {
+                            traceResult = await safetyTraceService.LinkCollectionAsync(pickup.OfferId, pickup.Id, actorAccountId, ct);
+                        }
+                    }
+
+                    if (traceResult.IsFailure && traceResult.Error.Code != "safety.trace_not_found")
+                    {
+                        return Result.Failure<(PickupResponse, PickupAuditRecord)>(traceResult.Error);
+                    }
+                }
+
+                var audit = PickupAuditRecord.Create(
+                    pickup.Id,
+                    pickup.ClaimId,
+                    actorAccountId,
+                    "HandoverCompleted",
+                    prevStatus,
+                    pickup.Status,
+                    $"Handover completed for {pickup.ActualCollectedQuantity} {pickup.UnitCode}.",
                     now);
 
                 return Result.Success((ToResponse(pickup), audit));
