@@ -14,6 +14,8 @@ public sealed record ReschedulePickupWindowRequest(
     DateTimeOffset ScheduledStartUtc,
     DateTimeOffset ScheduledEndUtc);
 
+public sealed record AssignCollectorRequest(Guid CollectorAccountId);
+
 public sealed record PickupResponse(
     Guid Id,
     Guid ClaimId,
@@ -40,6 +42,12 @@ public interface IPickupService
         Guid actorAccountId,
         Guid pickupId,
         ReschedulePickupWindowRequest request,
+        CancellationToken cancellationToken);
+
+    Task<Result<PickupResponse>> AssignCollectorAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        AssignCollectorRequest request,
         CancellationToken cancellationToken);
 
     Task<Result<PickupResponse>> GetPickupByIdAsync(
@@ -206,6 +214,64 @@ public sealed class PickupService(
                     pickup.Status,
                     pickup.Status,
                     $"Rescheduled pickup window to {request.ScheduledStartUtc:O}..{request.ScheduledEndUtc:O}.",
+                    now);
+
+                return Result.Success((ToResponse(pickup), audit));
+            },
+            cancellationToken);
+    }
+
+    public Task<Result<PickupResponse>> AssignCollectorAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        AssignCollectorRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (pickupId == Guid.Empty || request.CollectorAccountId == Guid.Empty)
+        {
+            return Task.FromResult(Result.Failure<PickupResponse>(
+                new Error("pickup.invalid_identifiers", "PickupId and CollectorAccountId are required.")));
+        }
+
+        return repository.ExecuteWithRowLockAsync<PickupResponse>(
+            pickupId,
+            async (pickup, ct) =>
+            {
+                if (recipientGuard is not null)
+                {
+                    var callerAccess = await recipientGuard.CheckDiscoveryAccessAsync(pickup.RecipientOrganizationId, actorAccountId, ct);
+                    if (callerAccess.Status != RecipientDiscoveryAccessStatus.Allowed)
+                    {
+                        return Result.Failure<(PickupResponse, PickupAuditRecord)>(
+                            new Error("pickup.forbidden", "Only active members of the recipient organization can assign a collector."));
+                    }
+
+                    var collectorAccess = await recipientGuard.CheckDiscoveryAccessAsync(pickup.RecipientOrganizationId, request.CollectorAccountId, ct);
+                    if (collectorAccess.Status != RecipientDiscoveryAccessStatus.Allowed)
+                    {
+                        return Result.Failure<(PickupResponse, PickupAuditRecord)>(
+                            new Error("pickup.invalid_collector", "Assigned collector must be an active member of the recipient organization."));
+                    }
+                }
+
+                var now = timeProvider.GetUtcNow();
+                var prevStatus = pickup.Status;
+                var assignResult = pickup.AssignCollector(request.CollectorAccountId, now);
+                if (assignResult.IsFailure)
+                {
+                    return Result.Failure<(PickupResponse, PickupAuditRecord)>(assignResult.Error);
+                }
+
+                var audit = PickupAuditRecord.Create(
+                    pickup.Id,
+                    pickup.ClaimId,
+                    actorAccountId,
+                    "CollectorAssigned",
+                    prevStatus,
+                    pickup.Status,
+                    $"Assigned collector {request.CollectorAccountId:N} to pickup.",
                     now);
 
                 return Result.Success((ToResponse(pickup), audit));
