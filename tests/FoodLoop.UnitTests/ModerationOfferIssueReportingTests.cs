@@ -25,6 +25,12 @@ public sealed class ModerationOfferIssueReportingTests
         public Task<int> CountRecentReportsByReporterAsync(Guid reporterAccountId, DateTimeOffset sinceUtc, CancellationToken cancellationToken)
             => Task.FromResult(Reports.Count(r => r.ReporterAccountId == reporterAccountId && r.CreatedAtUtc >= sinceUtc));
 
+        public Task<IssueEvidence?> FindEvidenceByIdAsync(Guid issueId, Guid evidenceId, CancellationToken cancellationToken)
+            => Task.FromResult<IssueEvidence?>(null);
+
+        public Task<Result> AddEvidenceAsync(IssueEvidence evidence, IssueAuditRecord auditRecord, CancellationToken cancellationToken)
+            => Task.FromResult(Result.Success());
+
         public Task<Result> CreateAsync(IssueReport report, IssueAuditRecord auditRecord, CancellationToken cancellationToken)
         {
             Reports.Add(report);

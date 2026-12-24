@@ -12,7 +12,11 @@ public interface IIssueReportRepository
 
     Task<int> CountRecentReportsByReporterAsync(Guid reporterAccountId, DateTimeOffset sinceUtc, CancellationToken cancellationToken);
 
+    Task<IssueEvidence?> FindEvidenceByIdAsync(Guid issueId, Guid evidenceId, CancellationToken cancellationToken);
+
     Task<Result> CreateAsync(IssueReport report, IssueAuditRecord auditRecord, CancellationToken cancellationToken);
+
+    Task<Result> AddEvidenceAsync(IssueEvidence evidence, IssueAuditRecord auditRecord, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -39,6 +43,30 @@ public sealed class IssueReportRepository(ModerationDbContext dbContext) : IIssu
         => dbContext.IssueReports
             .AsNoTracking()
             .CountAsync(r => r.ReporterAccountId == reporterAccountId && r.CreatedAtUtc >= sinceUtc, cancellationToken);
+
+    public Task<IssueEvidence?> FindEvidenceByIdAsync(Guid issueId, Guid evidenceId, CancellationToken cancellationToken)
+        => dbContext.IssueEvidences
+            .AsNoTracking()
+            .FirstOrDefaultAsync(e => e.Id == evidenceId && e.IssueReportId == issueId, cancellationToken);
+
+    public async Task<Result> AddEvidenceAsync(IssueEvidence evidence, IssueAuditRecord auditRecord, CancellationToken cancellationToken)
+    {
+        await using var tx = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            dbContext.IssueEvidences.Add(evidence);
+            dbContext.IssueAuditRecords.Add(auditRecord);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await tx.CommitAsync(cancellationToken);
+            return Result.Success();
+        }
+        catch (Exception)
+        {
+            await tx.RollbackAsync(cancellationToken);
+            dbContext.ChangeTracker.Clear();
+            throw;
+        }
+    }
 
     public async Task<Result> CreateAsync(IssueReport report, IssueAuditRecord auditRecord, CancellationToken cancellationToken)
     {
