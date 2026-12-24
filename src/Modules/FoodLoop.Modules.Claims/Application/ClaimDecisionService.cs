@@ -11,6 +11,8 @@ public sealed record ApproveClaimRequest(decimal? ApprovedQuantity = null);
 
 public sealed record RejectClaimRequest(string Reason);
 
+public sealed record CancelClaimRequest(string Reason);
+
 public interface IClaimDecisionService
 {
     Task<Result<ClaimResponse>> ApproveClaimAsync(
@@ -24,17 +26,24 @@ public interface IClaimDecisionService
         Guid claimId,
         string reason,
         CancellationToken cancellationToken);
+
+    Task<Result<ClaimResponse>> CancelClaimAsync(
+        Guid actorAccountId,
+        Guid claimId,
+        string reason,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
-/// Orchestrates donor ownership checks and atomic claim approval/rejection transitions.
+/// Orchestrates donor ownership checks and atomic claim approval/rejection/cancellation transitions.
 /// </summary>
 public sealed class ClaimDecisionService(
     IClaimDecisionRepository decisionRepository,
     IDonorOrganizationGuard donorGuard,
     IOfferInventoryReservationStore reservationStore,
     TimeProvider timeProvider,
-    IOptions<ClaimOptions>? options = null) : IClaimDecisionService
+    IOptions<ClaimOptions>? options = null,
+    IRecipientOrganizationGuard? recipientGuard = null) : IClaimDecisionService
 {
     public Task<Result<ClaimResponse>> ApproveClaimAsync(
         Guid actorAccountId,
@@ -189,6 +198,113 @@ public sealed class ClaimDecisionService(
                         recipientOrganizationId = claim.RecipientOrganizationId,
                         reason = claim.RejectionReason,
                         rejectedAtUtc = claim.RejectedAtUtc
+                    }),
+                    now);
+
+                Func<Task<Result>> releaseOfferInventory = async () =>
+                {
+                    var rel = await reservationStore.ReleaseWithRowLockAsync(
+                        claim.OfferId,
+                        claim.ClaimedQuantity,
+                        actorAccountId,
+                        now,
+                        ct);
+
+                    return rel.IsFailure ? Result.Failure(rel.Error) : Result.Success();
+                };
+
+                return Result.Success<(ClaimResponse, ClaimAuditRecord, ClaimOutboxEvent, Func<Task<Result>>?)>(
+                    (ClaimService.ToResponse(claim), audit, outbox, releaseOfferInventory));
+            },
+            cancellationToken);
+    }
+
+    public Task<Result<ClaimResponse>> CancelClaimAsync(
+        Guid actorAccountId,
+        Guid claimId,
+        string reason,
+        CancellationToken cancellationToken)
+    {
+        if (claimId == Guid.Empty)
+        {
+            return Task.FromResult(Result.Failure<ClaimResponse>(
+                new Error("claims.invalid_identifiers", "ClaimId is required.")));
+        }
+
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > Claim.MaxCancellationReasonLength)
+        {
+            return Task.FromResult(Result.Failure<ClaimResponse>(
+                new Error(
+                    "claims.invalid_reason",
+                    $"Cancellation reason is required and must not exceed {Claim.MaxCancellationReasonLength} characters.")));
+        }
+
+        return decisionRepository.ExecuteDecisionAsync<ClaimResponse>(
+            claimId,
+            async (claim, reservation, ct) =>
+            {
+                var byDonor = false;
+                var authorized = false;
+
+                if (recipientGuard is not null)
+                {
+                    var recAccess = await recipientGuard.CheckDiscoveryAccessAsync(claim.RecipientOrganizationId, actorAccountId, ct);
+                    if (recAccess.Status == RecipientDiscoveryAccessStatus.Allowed)
+                    {
+                        authorized = true;
+                        byDonor = false;
+                    }
+                }
+
+                if (!authorized)
+                {
+                    var donorAccess = await donorGuard.CheckDraftAccessAsync(claim.DonorOrganizationId, actorAccountId, ct);
+                    if (donorAccess.Status == DonorOfferAccessStatus.Allowed)
+                    {
+                        authorized = true;
+                        byDonor = true;
+                    }
+                }
+
+                if (!authorized)
+                {
+                    return Result.Failure<(ClaimResponse, ClaimAuditRecord, ClaimOutboxEvent, Func<Task<Result>>?)>(
+                        new Error("claims.forbidden", "Only the owning recipient or donor organization can cancel this claim."));
+                }
+
+                var now = timeProvider.GetUtcNow();
+                var prevStatus = claim.Status;
+                var cancelResult = claim.Cancel(reservation, byDonor, reason, actorAccountId, now);
+                if (cancelResult.IsFailure)
+                {
+                    return Result.Failure<(ClaimResponse, ClaimAuditRecord, ClaimOutboxEvent, Func<Task<Result>>?)>(
+                        cancelResult.Error);
+                }
+
+                var audit = ClaimAuditRecord.Create(
+                    claim.Id,
+                    claim.OfferId,
+                    actorAccountId,
+                    byDonor ? "ClaimCancelledByDonor" : "ClaimCancelledByRecipient",
+                    prevStatus,
+                    claim.Status,
+                    claim.ClaimedQuantity,
+                    $"Claim {claim.Id:N} cancelled by {(byDonor ? "donor" : "recipient")}: {claim.CancellationReason}",
+                    now);
+
+                var outbox = ClaimOutboxEvent.Create(
+                    claim.Id,
+                    claim.OfferId,
+                    "ClaimCancelled",
+                    JsonSerializer.Serialize(new
+                    {
+                        claimId = claim.Id,
+                        offerId = claim.OfferId,
+                        donorOrganizationId = claim.DonorOrganizationId,
+                        recipientOrganizationId = claim.RecipientOrganizationId,
+                        cancelledByDonor = byDonor,
+                        reason = claim.CancellationReason,
+                        cancelledAtUtc = claim.CancelledAtUtc
                     }),
                     now);
 

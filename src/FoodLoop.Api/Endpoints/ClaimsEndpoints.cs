@@ -168,6 +168,23 @@ public static class ClaimsEndpoints
             })
             .AddEndpointFilter<ValidationFilter<RejectClaimRequest>>();
 
+        claims.MapPost("/{claimId:guid}/cancel", async (
+                Guid claimId,
+                CancelClaimRequest request,
+                ClaimsPrincipal user,
+                IClaimDecisionService decisionService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await decisionService.CancelClaimAsync(accountId, claimId, request.Reason, cancellationToken);
+                return result.IsFailure ? MapClaimError(result.Error) : Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<CancelClaimRequest>>();
+
         return v1;
     }
 
@@ -239,6 +256,19 @@ public sealed class CreateClaimRequestValidator : AbstractValidator<CreateClaimR
 public sealed class RejectClaimRequestValidator : AbstractValidator<RejectClaimRequest>
 {
     public RejectClaimRequestValidator()
+    {
+        RuleFor(x => x.Reason)
+            .NotEmpty()
+            .MaximumLength(FoodLoop.Modules.Claims.Domain.Claim.MaxCancellationReasonLength);
+    }
+}
+
+/// <summary>
+/// FluentValidation rules for <see cref="CancelClaimRequest"/>.
+/// </summary>
+public sealed class CancelClaimRequestValidator : AbstractValidator<CancelClaimRequest>
+{
+    public CancelClaimRequestValidator()
     {
         RuleFor(x => x.Reason)
             .NotEmpty()
