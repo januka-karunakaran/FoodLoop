@@ -38,6 +38,7 @@ public static class DependencyInjection
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IPickupRepository, PickupRepository>();
         services.AddScoped<IPickupService, PickupService>();
+        services.AddScoped<FoodLoop.SharedKernel.Contracts.IPickupIssueContextReader, PickupIssueContextReader>();
 
         return services;
     }

@@ -276,6 +276,7 @@ v1.MapSafetyEndpoints();
 v1.MapDiscoveryEndpoints();
 v1.MapClaimsEndpoints();
 v1.MapPickupEndpoints();
+v1.MapModerationEndpoints();
 
 v1.MapGet("/admin/inventory/reconciliation", async (
         IInventoryReconciliationService reconciliationService,
