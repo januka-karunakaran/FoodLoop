@@ -151,22 +151,23 @@ public sealed class ClaimService(
         }
 
         var alloc = allocation.Value;
-        var pickupDeadline = request.RequestedPickupDeadlineUtc ?? alloc.PickupWindowEndUtc;
-        var minDeadline = now.AddMinutes(options.Value.MinLeadTimeBeforePickupEndMinutes);
+        var deadlineResult = ClaimDeadlinePolicy.ValidatePickupDeadline(
+            request.RequestedPickupDeadlineUtc,
+            alloc.PickupWindowEndUtc,
+            options.Value.MinLeadTimeBeforePickupEndMinutes,
+            now);
 
-        if (pickupDeadline <= minDeadline || pickupDeadline > alloc.PickupWindowEndUtc)
+        if (deadlineResult.IsFailure)
         {
             await reservationStore.ReleaseWithRowLockAsync(request.OfferId, request.Quantity, actorAccountId, now, cancellationToken);
-            return Result.Failure<ClaimResponse>(new Error(
-                "claims.invalid_pickup_deadline",
-                "Requested pickup deadline must leave sufficient lead time and cannot exceed the offer pickup window end."));
+            return Result.Failure<ClaimResponse>(deadlineResult.Error);
         }
 
-        var holdExpires = now.AddMinutes(options.Value.DefaultHoldMinutes);
-        if (holdExpires > pickupDeadline)
-        {
-            holdExpires = pickupDeadline;
-        }
+        var pickupDeadline = deadlineResult.Value;
+        var holdExpires = ClaimDeadlinePolicy.ComputeHoldExpiry(
+            pickupDeadline,
+            options.Value.DefaultHoldMinutes,
+            now);
 
         var claim = Claim.CreateReserved(
             alloc.OfferId,
