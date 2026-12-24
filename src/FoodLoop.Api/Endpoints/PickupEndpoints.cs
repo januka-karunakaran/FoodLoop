@@ -194,6 +194,21 @@ public static class PickupEndpoints
             })
             .AddEndpointFilter<ValidationFilter<RecordCollectedQuantityRequest>>();
 
+        pickups.MapPost("/{pickupId:guid}/complete", async (
+                Guid pickupId,
+                ClaimsPrincipal user,
+                IPickupService pickupService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await pickupService.CompleteHandoverAsync(accountId, pickupId, cancellationToken);
+                return result.IsFailure ? MapPickupError(result.Error) : Results.Ok(result.Value);
+            });
+
         return v1;
     }
 
@@ -223,6 +238,8 @@ public static class PickupEndpoints
                 or "pickup.invalid_code_hash"
                 or "pickup.already_confirmed"
                 or "pickup.over_collection"
+                or "pickup.dual_confirmation_required"
+                or "claims.invalid_transition"
                 or "pickup.concurrent_conflict" => StatusCodes.Status409Conflict,
             "pickup.code_locked" => StatusCodes.Status429TooManyRequests,
             _ => StatusCodes.Status400BadRequest

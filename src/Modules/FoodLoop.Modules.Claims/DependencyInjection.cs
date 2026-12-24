@@ -47,6 +47,7 @@ public static class DependencyInjection
         services.AddScoped<IReservationExpiryService, ReservationExpiryService>();
         services.AddScoped<FoodLoop.SharedKernel.Contracts.IOfferUncollectedReservationPolicy, OfferUncollectedReservationPolicy>();
         services.AddScoped<FoodLoop.SharedKernel.Contracts.IAcceptedClaimPickupReader, AcceptedClaimPickupReader>();
+        services.AddScoped<FoodLoop.SharedKernel.Contracts.IPickupCompletionCoordinator, PickupCompletionCoordinator>();
 
         return services;
     }
