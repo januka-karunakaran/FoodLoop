@@ -182,6 +182,23 @@ public static class ModerationEndpoints
             })
             .AddEndpointFilter<ValidationFilter<TransitionIssueStatusRequest>>();
 
+        adminIssues.MapPost("/{issueId:guid}/hide-offer", async (
+                Guid issueId,
+                HideOfferModerationRequest request,
+                ClaimsPrincipal user,
+                IIssueReportingService reportingService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var adminAccountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await reportingService.HideTargetOfferAsync(adminAccountId, issueId, request, cancellationToken);
+                return result.IsFailure ? MapModerationError(result.Error) : Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<HideOfferModerationRequest>>();
+
         return v1;
     }
 
@@ -199,7 +216,10 @@ public static class ModerationEndpoints
         {
             "pickup.not_found" or "offers.not_found" or "moderation.not_found" or "moderation.evidence_not_found" => StatusCodes.Status404NotFound,
             "moderation.forbidden" or "moderation.offer_not_visible" => StatusCodes.Status403Forbidden,
-            "moderation.invalid_transition" or "moderation.duplicate_open_report" or "moderation.concurrent_conflict" => StatusCodes.Status409Conflict,
+            "moderation.invalid_transition"
+                or "moderation.duplicate_open_report"
+                or "moderation.concurrent_conflict"
+                or "offers.already_terminal" => StatusCodes.Status409Conflict,
             "moderation.rate_limit_exceeded" => StatusCodes.Status429TooManyRequests,
             _ => StatusCodes.Status400BadRequest
         };
@@ -238,5 +258,13 @@ public sealed class TransitionIssueStatusRequestValidator : AbstractValidator<Tr
         RuleFor(x => x.Reason)
             .MaximumLength(IssueReport.MaxResolutionReasonLength)
             .When(x => x.Reason is not null);
+    }
+}
+
+public sealed class HideOfferModerationRequestValidator : AbstractValidator<HideOfferModerationRequest>
+{
+    public HideOfferModerationRequestValidator()
+    {
+        RuleFor(x => x.Reason).NotEmpty().MaximumLength(IssueReport.MaxResolutionReasonLength);
     }
 }

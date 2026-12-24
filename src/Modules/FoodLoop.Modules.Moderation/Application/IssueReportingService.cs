@@ -56,6 +56,8 @@ public sealed record TransitionIssueStatusRequest(
     IssueStatus TargetStatus,
     string? Reason = null);
 
+public sealed record HideOfferModerationRequest(string Reason);
+
 public sealed record IssueReportResponse(
     Guid Id,
     Guid ReporterAccountId,
@@ -123,6 +125,12 @@ public interface IIssueReportingService
         Guid issueId,
         TransitionIssueStatusRequest request,
         CancellationToken cancellationToken);
+
+    Task<Result<IssueReportResponse>> HideTargetOfferAsync(
+        Guid adminAccountId,
+        Guid issueId,
+        HideOfferModerationRequest request,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -135,7 +143,8 @@ public sealed class IssueReportingService(
     IDonorOrganizationGuard? donorGuard = null,
     IRecipientOrganizationGuard? recipientGuard = null,
     IOfferIssueContextReader? offerReader = null,
-    IPrivateObjectStorage? objectStorage = null) : IIssueReportingService
+    IPrivateObjectStorage? objectStorage = null,
+    IOfferModerationActionService? offerModerationAction = null) : IIssueReportingService
 {
     public const int MaxReportsPerWindow = 5;
     public const int RateLimitWindowMinutes = 15;
@@ -562,6 +571,73 @@ public sealed class IssueReportingService(
                     now);
 
                 return Task.FromResult(Result.Success((ToResponse(issue), audit)));
+            },
+            cancellationToken);
+    }
+
+    public Task<Result<IssueReportResponse>> HideTargetOfferAsync(
+        Guid adminAccountId,
+        Guid issueId,
+        HideOfferModerationRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (adminAccountId == Guid.Empty || issueId == Guid.Empty || string.IsNullOrWhiteSpace(request.Reason))
+        {
+            return Task.FromResult(Result.Failure<IssueReportResponse>(
+                new Error("moderation.invalid_request", "AdminAccountId, IssueId, and Reason are required.")));
+        }
+
+        if (offerModerationAction is null)
+        {
+            return Task.FromResult(Result.Failure<IssueReportResponse>(
+                new Error("moderation.offer_action_unavailable", "Offer moderation action service is not configured.")));
+        }
+
+        return repository.ExecuteWithRowLockAsync<IssueReportResponse>(
+            issueId,
+            async (issue, ct) =>
+            {
+                if (!issue.OfferId.HasValue)
+                {
+                    return Result.Failure<(IssueReportResponse, IssueAuditRecord)>(
+                        new Error("moderation.offer_linkage_required", "Issue report is not linked to an offer."));
+                }
+
+                var now = timeProvider.GetUtcNow();
+                var hideResult = await offerModerationAction.HideOfferByModerationAsync(
+                    issue.OfferId.Value,
+                    request.Reason,
+                    adminAccountId,
+                    now,
+                    ct);
+
+                if (hideResult.IsFailure)
+                {
+                    return Result.Failure<(IssueReportResponse, IssueAuditRecord)>(hideResult.Error);
+                }
+
+                var prevStatus = issue.Status;
+                if (issue.Status is IssueStatus.Open or IssueStatus.UnderReview)
+                {
+                    var transition = issue.TransitionTo(IssueStatus.ActionTaken, request.Reason, adminAccountId, now);
+                    if (transition.IsFailure)
+                    {
+                        return Result.Failure<(IssueReportResponse, IssueAuditRecord)>(transition.Error);
+                    }
+                }
+
+                var audit = IssueAuditRecord.Create(
+                    issue.Id,
+                    adminAccountId,
+                    "OfferHiddenByModeration",
+                    prevStatus,
+                    issue.Status,
+                    $"Removed offer {issue.OfferId.Value:N} by moderation: {request.Reason.Trim()}",
+                    now);
+
+                return Result.Success((ToResponse(issue), audit));
             },
             cancellationToken);
     }
