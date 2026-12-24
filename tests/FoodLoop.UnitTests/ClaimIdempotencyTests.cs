@@ -40,7 +40,7 @@ public sealed class ClaimIdempotencyTests
             => Task.FromResult(Stored.FirstOrDefault(c => c.RecipientOrganizationId == recipientOrganizationId && c.IdempotencyKey == idempotencyKey));
 
         public Task<Result> SaveNewClaimAtomicAsync(
-            Claim claim, InventoryReservation reservation, ClaimAuditRecord auditRecord, Func<Task<Result>>? postInsertCheck, CancellationToken cancellationToken)
+            Claim claim, InventoryReservation reservation, ClaimAuditRecord auditRecord, ClaimOutboxEvent outboxEvent, Func<Task<Result>>? postInsertCheck, CancellationToken cancellationToken)
         {
             Stored.Add(claim);
             return Task.FromResult(Result.Success());

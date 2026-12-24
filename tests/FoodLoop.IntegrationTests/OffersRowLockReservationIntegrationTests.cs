@@ -71,11 +71,13 @@ public sealed class OffersRowLockReservationIntegrationTests(PostgresContainerFi
                 var claim = Claim.CreateReserved(offer.Id, donorOrgId, Guid.NewGuid(), actorId, 3m, "Loaf", now.AddHours(4), now.AddHours(1), null, null, now);
                 var reservation = InventoryReservation.CreateActive(claim.Id, offer.Id, 3m, "Loaf", now.AddHours(1), now);
                 var audit = ClaimAuditRecord.Create(claim.Id, offer.Id, actorId, "ClaimReserved", null, ClaimStatus.Reserved, 3m, "Test", now);
+                var outbox = ClaimOutboxEvent.Create(claim.Id, offer.Id, "ClaimReserved", "{}", now);
 
                 var rollbackResult = await repo.SaveNewClaimAtomicAsync(
                     claim,
                     reservation,
                     audit,
+                    outbox,
                     () => Task.FromResult(Result.Failure(new Error("claims.simulated_rollback", "Simulated downstream failure."))),
                     CancellationToken.None);
 

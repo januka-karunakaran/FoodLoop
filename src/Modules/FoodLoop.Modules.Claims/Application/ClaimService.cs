@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FoodLoop.Modules.Claims.Domain;
 using FoodLoop.Modules.Claims.Persistence;
 using FoodLoop.SharedKernel;
@@ -185,9 +186,25 @@ public sealed class ClaimService(
             $"Reserved {request.Quantity} {alloc.UnitCode} for recipient {request.RecipientOrganizationId:N}.",
             now);
 
+        var outbox = ClaimOutboxEvent.Create(
+            claim.Id,
+            alloc.OfferId,
+            "ClaimReserved",
+            JsonSerializer.Serialize(new
+            {
+                claimId = claim.Id,
+                offerId = alloc.OfferId,
+                donorOrganizationId = alloc.DonorOrganizationId,
+                recipientOrganizationId = request.RecipientOrganizationId,
+                quantity = request.Quantity,
+                unitCode = alloc.UnitCode,
+                holdExpiresAtUtc = holdExpires
+            }),
+            now);
+
         try
         {
-            var saveResult = await claimRepository.SaveNewClaimAtomicAsync(claim, reservation, audit, null, cancellationToken);
+            var saveResult = await claimRepository.SaveNewClaimAtomicAsync(claim, reservation, audit, outbox, null, cancellationToken);
             if (saveResult.IsFailure)
             {
                 await reservationStore.ReleaseWithRowLockAsync(request.OfferId, request.Quantity, actorAccountId, now, cancellationToken);

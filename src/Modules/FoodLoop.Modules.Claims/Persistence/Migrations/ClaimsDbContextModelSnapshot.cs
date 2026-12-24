@@ -167,6 +167,47 @@ namespace FoodLoop.Modules.Claims.Persistence.Migrations
                     b.ToTable("claim_audit_records", "claims");
                 });
 
+            modelBuilder.Entity("FoodLoop.Modules.Claims.Domain.ClaimOutboxEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ClaimId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("OfferId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<DateTimeOffset?>("PublishedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClaimId");
+
+                    b.HasIndex("PublishedAtUtc", "CreatedAtUtc")
+                        .HasDatabaseName("ix_claim_outbox_events_unpublished");
+
+                    b.ToTable("claim_outbox_events", "claims");
+                });
+
             modelBuilder.Entity("FoodLoop.Modules.Claims.Domain.InventoryReservation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -228,6 +269,15 @@ namespace FoodLoop.Modules.Claims.Persistence.Migrations
                 });
 
             modelBuilder.Entity("FoodLoop.Modules.Claims.Domain.ClaimAuditRecord", b =>
+                {
+                    b.HasOne("FoodLoop.Modules.Claims.Domain.Claim", null)
+                        .WithMany()
+                        .HasForeignKey("ClaimId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FoodLoop.Modules.Claims.Domain.ClaimOutboxEvent", b =>
                 {
                     b.HasOne("FoodLoop.Modules.Claims.Domain.Claim", null)
                         .WithMany()
