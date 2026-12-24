@@ -23,6 +23,10 @@ public sealed record IssuePickupCodeResponse(
 
 public sealed record VerifyPickupCodeRequest(string Code);
 
+public sealed record RecordCollectedQuantityRequest(
+    decimal ActualCollectedQuantity,
+    string? PartialCollectionReason = null);
+
 public sealed record PickupResponse(
     Guid Id,
     Guid ClaimId,
@@ -38,7 +42,8 @@ public sealed record PickupResponse(
     Guid? AssignedCollectorAccountId,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset? DonorConfirmedAtUtc = null,
-    DateTimeOffset? RecipientConfirmedAtUtc = null);
+    DateTimeOffset? RecipientConfirmedAtUtc = null,
+    string? PartialCollectionReason = null);
 
 public interface IPickupService
 {
@@ -88,6 +93,12 @@ public interface IPickupService
     Task<Result<PickupResponse>> ConfirmRecipientHandoverAsync(
         Guid actorAccountId,
         Guid pickupId,
+        CancellationToken cancellationToken);
+
+    Task<Result<PickupResponse>> RecordCollectedQuantityAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        RecordCollectedQuantityRequest request,
         CancellationToken cancellationToken);
 
     Task<Result<PickupResponse>> GetPickupByIdAsync(
@@ -597,6 +608,56 @@ public sealed class PickupService(
             cancellationToken);
     }
 
+    public Task<Result<PickupResponse>> RecordCollectedQuantityAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        RecordCollectedQuantityRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (pickupId == Guid.Empty)
+        {
+            return Task.FromResult(Result.Failure<PickupResponse>(
+                new Error("pickup.invalid_identifiers", "PickupId is required.")));
+        }
+
+        return repository.ExecuteWithRowLockAsync<PickupResponse>(
+            pickupId,
+            async (pickup, ct) =>
+            {
+                if (!await IsAuthorizedPartyAsync(actorAccountId, pickup.RecipientOrganizationId, pickup.DonorOrganizationId, ct))
+                {
+                    return Result.Failure<(PickupResponse, PickupAuditRecord)>(
+                        new Error("pickup.forbidden", "Only active members of the donor or recipient organization can record collected quantity."));
+                }
+
+                var now = timeProvider.GetUtcNow();
+                var recordResult = pickup.RecordCollectedQuantity(
+                    request.ActualCollectedQuantity,
+                    request.PartialCollectionReason,
+                    now);
+
+                if (recordResult.IsFailure)
+                {
+                    return Result.Failure<(PickupResponse, PickupAuditRecord)>(recordResult.Error);
+                }
+
+                var audit = PickupAuditRecord.Create(
+                    pickup.Id,
+                    pickup.ClaimId,
+                    actorAccountId,
+                    "CollectedQuantityRecorded",
+                    pickup.Status,
+                    pickup.Status,
+                    $"Recorded collected quantity {request.ActualCollectedQuantity} of {pickup.ExpectedQuantity} {pickup.UnitCode}.",
+                    now);
+
+                return Result.Success((ToResponse(pickup), audit));
+            },
+            cancellationToken);
+    }
+
     public async Task<Result<PickupResponse>> GetPickupByIdAsync(
         Guid actorAccountId,
         Guid pickupId,
@@ -673,5 +734,6 @@ public sealed class PickupService(
             pickup.AssignedCollectorAccountId,
             pickup.CreatedAtUtc,
             pickup.DonorConfirmedAtUtc,
-            pickup.RecipientConfirmedAtUtc);
+            pickup.RecipientConfirmedAtUtc,
+            pickup.PartialCollectionReason);
 }

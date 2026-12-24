@@ -177,6 +177,23 @@ public static class PickupEndpoints
                 return result.IsFailure ? MapPickupError(result.Error) : Results.Ok(result.Value);
             });
 
+        pickups.MapPut("/{pickupId:guid}/collected-quantity", async (
+                Guid pickupId,
+                RecordCollectedQuantityRequest request,
+                ClaimsPrincipal user,
+                IPickupService pickupService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await pickupService.RecordCollectedQuantityAsync(accountId, pickupId, request, cancellationToken);
+                return result.IsFailure ? MapPickupError(result.Error) : Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<RecordCollectedQuantityRequest>>();
+
         return v1;
     }
 
@@ -205,6 +222,7 @@ public static class PickupEndpoints
                 or "pickup.invalid_code"
                 or "pickup.invalid_code_hash"
                 or "pickup.already_confirmed"
+                or "pickup.over_collection"
                 or "pickup.concurrent_conflict" => StatusCodes.Status409Conflict,
             "pickup.code_locked" => StatusCodes.Status429TooManyRequests,
             _ => StatusCodes.Status400BadRequest
@@ -249,5 +267,16 @@ public sealed class VerifyPickupCodeRequestValidator : AbstractValidator<VerifyP
     public VerifyPickupCodeRequestValidator()
     {
         RuleFor(x => x.Code).NotEmpty().MaximumLength(32);
+    }
+}
+
+public sealed class RecordCollectedQuantityRequestValidator : AbstractValidator<RecordCollectedQuantityRequest>
+{
+    public RecordCollectedQuantityRequestValidator()
+    {
+        RuleFor(x => x.ActualCollectedQuantity).GreaterThan(0m);
+        RuleFor(x => x.PartialCollectionReason)
+            .MaximumLength(FoodLoop.Modules.Pickup.Domain.PickupCollection.MaxReasonLength)
+            .When(x => x.PartialCollectionReason is not null);
     }
 }
