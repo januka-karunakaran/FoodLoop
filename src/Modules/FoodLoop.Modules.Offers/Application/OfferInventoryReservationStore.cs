@@ -30,6 +30,7 @@ public sealed class OfferInventoryReservationStore(
         }
 
         await using var tx = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        dbContext.ChangeTracker.Clear();
         try
         {
             var offer = await dbContext.FoodOffers
@@ -146,6 +147,7 @@ public sealed class OfferInventoryReservationStore(
         }
 
         await using var tx = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        dbContext.ChangeTracker.Clear();
         try
         {
             var offer = await dbContext.FoodOffers
