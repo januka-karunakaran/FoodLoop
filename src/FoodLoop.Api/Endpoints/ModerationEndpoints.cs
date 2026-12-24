@@ -36,6 +36,27 @@ public static class ModerationEndpoints
             })
             .AddEndpointFilter<ValidationFilter<ReportHandoverIssueRequest>>();
 
+        var offers = v1.MapGroup("/offers").RequireAuthorization();
+
+        offers.MapPost("/{offerId:guid}/issues", async (
+                Guid offerId,
+                ReportOfferIssueRequest request,
+                ClaimsPrincipal user,
+                IIssueReportingService reportingService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await reportingService.ReportOfferIssueAsync(accountId, offerId, request, cancellationToken);
+                return result.IsFailure
+                    ? MapModerationError(result.Error)
+                    : Results.Created($"/api/v1/issues/{result.Value.Id}", result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<ReportOfferIssueRequest>>();
+
         var issues = v1.MapGroup("/issues").RequireAuthorization();
 
         issues.MapGet("/{issueId:guid}", async (
@@ -69,9 +90,10 @@ public static class ModerationEndpoints
     {
         var statusCode = error.Code switch
         {
-            "pickup.not_found" or "moderation.not_found" => StatusCodes.Status404NotFound,
-            "moderation.forbidden" => StatusCodes.Status403Forbidden,
-            "moderation.invalid_transition" => StatusCodes.Status409Conflict,
+            "pickup.not_found" or "offers.not_found" or "moderation.not_found" => StatusCodes.Status404NotFound,
+            "moderation.forbidden" or "moderation.offer_not_visible" => StatusCodes.Status403Forbidden,
+            "moderation.invalid_transition" or "moderation.duplicate_open_report" => StatusCodes.Status409Conflict,
+            "moderation.rate_limit_exceeded" => StatusCodes.Status429TooManyRequests,
             _ => StatusCodes.Status400BadRequest
         };
 
@@ -86,6 +108,15 @@ public static class ModerationEndpoints
 public sealed class ReportHandoverIssueRequestValidator : AbstractValidator<ReportHandoverIssueRequest>
 {
     public ReportHandoverIssueRequestValidator()
+    {
+        RuleFor(x => x.IssueType).IsInEnum();
+        RuleFor(x => x.Description).NotEmpty().MaximumLength(IssueReport.MaxDescriptionLength);
+    }
+}
+
+public sealed class ReportOfferIssueRequestValidator : AbstractValidator<ReportOfferIssueRequest>
+{
+    public ReportOfferIssueRequestValidator()
     {
         RuleFor(x => x.IssueType).IsInEnum();
         RuleFor(x => x.Description).NotEmpty().MaximumLength(IssueReport.MaxDescriptionLength);

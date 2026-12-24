@@ -16,6 +16,12 @@ public sealed class ModerationHandoverIssueReportingTests
         public Task<IssueReport?> FindByIdAsync(Guid issueId, CancellationToken cancellationToken)
             => Task.FromResult(Reports.FirstOrDefault(r => r.Id == issueId));
 
+        public Task<bool> ExistsOpenReportByReporterForOfferAsync(Guid reporterAccountId, Guid offerId, CancellationToken cancellationToken)
+            => Task.FromResult(Reports.Any(r => r.ReporterAccountId == reporterAccountId && r.OfferId == offerId && (r.Status == IssueStatus.Open || r.Status == IssueStatus.UnderReview)));
+
+        public Task<int> CountRecentReportsByReporterAsync(Guid reporterAccountId, DateTimeOffset sinceUtc, CancellationToken cancellationToken)
+            => Task.FromResult(Reports.Count(r => r.ReporterAccountId == reporterAccountId && r.CreatedAtUtc >= sinceUtc));
+
         public Task<Result> CreateAsync(IssueReport report, IssueAuditRecord auditRecord, CancellationToken cancellationToken)
         {
             Reports.Add(report);
