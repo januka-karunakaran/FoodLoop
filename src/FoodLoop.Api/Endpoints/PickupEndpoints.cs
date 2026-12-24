@@ -85,6 +85,36 @@ public static class PickupEndpoints
             })
             .AddEndpointFilter<ValidationFilter<AssignCollectorRequest>>();
 
+        pickups.MapPost("/{pickupId:guid}/en-route", async (
+                Guid pickupId,
+                ClaimsPrincipal user,
+                IPickupService pickupService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await pickupService.MarkEnRouteAsync(accountId, pickupId, cancellationToken);
+                return result.IsFailure ? MapPickupError(result.Error) : Results.Ok(result.Value);
+            });
+
+        pickups.MapPost("/{pickupId:guid}/arrived", async (
+                Guid pickupId,
+                ClaimsPrincipal user,
+                IPickupService pickupService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await pickupService.MarkArrivedAsync(accountId, pickupId, cancellationToken);
+                return result.IsFailure ? MapPickupError(result.Error) : Results.Ok(result.Value);
+            });
+
         return v1;
     }
 
