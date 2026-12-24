@@ -1,10 +1,17 @@
 using FoodLoop.Modules.Claims.Domain;
 using FoodLoop.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace FoodLoop.Modules.Claims.Persistence;
 
 public interface IClaimReservationRepository
 {
+    Task<Claim?> FindByIdempotencyKeyAsync(
+        Guid recipientOrganizationId,
+        string idempotencyKey,
+        CancellationToken cancellationToken);
+
     Task<Result> SaveNewClaimAtomicAsync(
         Claim claim,
         InventoryReservation reservation,
@@ -18,6 +25,16 @@ public interface IClaimReservationRepository
 /// </summary>
 public sealed class ClaimReservationRepository(ClaimsDbContext dbContext) : IClaimReservationRepository
 {
+    public Task<Claim?> FindByIdempotencyKeyAsync(
+        Guid recipientOrganizationId,
+        string idempotencyKey,
+        CancellationToken cancellationToken)
+        => dbContext.Claims
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                c => c.RecipientOrganizationId == recipientOrganizationId && c.IdempotencyKey == idempotencyKey,
+                cancellationToken);
+
     public async Task<Result> SaveNewClaimAtomicAsync(
         Claim claim,
         InventoryReservation reservation,
@@ -46,6 +63,12 @@ public sealed class ClaimReservationRepository(ClaimsDbContext dbContext) : ICla
 
             await tx.CommitAsync(cancellationToken);
             return Result.Success();
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg && pg.SqlState == "23505")
+        {
+            await tx.RollbackAsync(cancellationToken);
+            dbContext.ChangeTracker.Clear();
+            return Result.Failure(new Error("claims.duplicate_idempotency_key", "A claim with this idempotency key already exists."));
         }
         catch (Exception)
         {
