@@ -23,10 +23,12 @@ public sealed class ClaimDecisionRepository(ClaimsDbContext dbContext) : IClaimD
         CancellationToken cancellationToken)
     {
         await using var tx = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        dbContext.ChangeTracker.Clear();
         try
         {
             var claim = await dbContext.Claims
-                .FirstOrDefaultAsync(c => c.Id == claimId, cancellationToken);
+                .FromSqlInterpolated($"SELECT * FROM claims.claims WHERE \"Id\" = {claimId} FOR UPDATE")
+                .SingleOrDefaultAsync(cancellationToken);
             if (claim is null)
             {
                 await tx.RollbackAsync(cancellationToken);
