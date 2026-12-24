@@ -1,0 +1,210 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using FoodLoop.Modules.Claims.Persistence;
+using FoodLoop.Modules.Identity.Application;
+using FoodLoop.Modules.Identity.Domain;
+using FoodLoop.Modules.Identity.Persistence;
+using FoodLoop.Modules.Moderation.Application;
+using FoodLoop.Modules.Moderation.Domain;
+using FoodLoop.Modules.Moderation.Persistence;
+using FoodLoop.Modules.Offers.Domain;
+using FoodLoop.Modules.Offers.Persistence;
+using FoodLoop.Modules.Organizations.Application;
+using FoodLoop.Modules.Organizations.Domain;
+using FoodLoop.Modules.Organizations.Persistence;
+using FoodLoop.Modules.Pickup.Persistence;
+using FoodLoop.Modules.Safety.Persistence;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace FoodLoop.IntegrationTests;
+
+[Collection(IntegrationTestCollection.Name)]
+public sealed class ModerationAdminQueueIntegrationTests(PostgresContainerFixture fixture)
+{
+    private sealed class CapturingSender : IEmailVerificationSender
+    {
+        public ConcurrentDictionary<string, string> Tokens { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public Task SendVerificationAsync(
+            Guid userAccountId,
+            string email,
+            string rawToken,
+            DateTimeOffset expiresAtUtc,
+            CancellationToken cancellationToken)
+        {
+            Tokens[email] = rawToken;
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task AdminQueueAndDetailEndpoints_EnforceAdminRole_AndFilterReports()
+    {
+        var sender = new CapturingSender();
+        var tempStorageRoot = Path.Combine(Path.GetTempPath(), $"foodloop-mod-q-{Guid.NewGuid():N}");
+
+        try
+        {
+            await using var factory = new FoodLoopApiFactory(fixture)
+                .WithWebHostBuilder(builder =>
+                {
+                    builder.UseEnvironment("Development");
+                    builder.ConfigureAppConfiguration((_, config) =>
+                    {
+                        config.AddInMemoryCollection(new Dictionary<string, string?>
+                        {
+                            ["OrganizationsStorage:RootPath"] = tempStorageRoot
+                        });
+                    });
+                    builder.ConfigureServices(services =>
+                    {
+                        services.RemoveAll<IEmailVerificationSender>();
+                        services.AddSingleton<IEmailVerificationSender>(sender);
+                    });
+                });
+
+            using (var scope = factory.Services.CreateScope())
+            {
+                await scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Database.MigrateAsync();
+                await scope.ServiceProvider.GetRequiredService<OrganizationsDbContext>().Database.MigrateAsync();
+                await scope.ServiceProvider.GetRequiredService<OffersDbContext>().Database.MigrateAsync();
+                await scope.ServiceProvider.GetRequiredService<SafetyDbContext>().Database.MigrateAsync();
+                await scope.ServiceProvider.GetRequiredService<ClaimsDbContext>().Database.MigrateAsync();
+                await scope.ServiceProvider.GetRequiredService<PickupDbContext>().Database.MigrateAsync();
+                await scope.ServiceProvider.GetRequiredService<ModerationDbContext>().Database.MigrateAsync();
+            }
+
+            using var adminClient = factory.CreateClient();
+            var adminEmail = $"mq-admin-{Guid.NewGuid():N}@foodloop.lk";
+            await RegisterVerifyAndLoginAsync(adminClient, sender, adminEmail, PlatformRole.Donor);
+            using (var scope = factory.Services.CreateScope())
+            {
+                await scope.ServiceProvider.GetRequiredService<IdentityDbContext>().UserAccounts
+                    .Where(u => u.Email == adminEmail)
+                    .ExecuteUpdateAsync(s => s.SetProperty(u => u.Role, PlatformRole.Administrator));
+            }
+            var adminLogin = await adminClient.PostAsJsonAsync("/api/v1/auth/login", new { email = adminEmail, password = "StrongPassword#2026!" });
+            var adminToken = (await adminLogin.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!;
+            adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+            using var donorClient = factory.CreateClient();
+            var donorToken = await RegisterVerifyAndLoginAsync(donorClient, sender, $"mq-donor-{Guid.NewGuid():N}@foodloop.lk", PlatformRole.Donor);
+            donorClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", donorToken);
+            var donorOrg = await CreateAndVerifyOrgAsync(donorClient, adminClient, "Queue Donor", OrganizationType.Donor);
+
+            using var reporterClient = factory.CreateClient();
+            var repToken = await RegisterVerifyAndLoginAsync(reporterClient, sender, $"mq-rep-{Guid.NewGuid():N}@foodloop.lk", PlatformRole.RecipientOrganization);
+            reporterClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", repToken);
+
+            var now = DateTimeOffset.UtcNow;
+            var offer = FoodOffer.CreateDraft(donorOrg.Id, Guid.NewGuid(), "Queue Offer", "Desc", FoodCategory.BakeryAndPastry, MeasurementUnit.Loaf, 5m, now);
+            offer.SetPickupWindowAndLocation(now.AddMinutes(5), now.AddHours(3), now.AddHours(4), "66 Q Ave", "Colombo", "Western", 6.9271, 79.8612, now);
+            offer.SetSafetyDetails(StorageCondition.Ambient, "Wheat", "Keep dry", null, now.AddHours(6), true, now);
+            offer.Publish(now);
+
+            using (var scope = factory.Services.CreateScope())
+            {
+                var offersDb = scope.ServiceProvider.GetRequiredService<OffersDbContext>();
+                offersDb.FoodOffers.Add(offer);
+                await offersDb.SaveChangesAsync();
+            }
+
+            try
+            {
+                var issue = (await (await reporterClient.PostAsJsonAsync(
+                    $"/api/v1/offers/{offer.Id}/issues",
+                    new ReportOfferIssueRequest(IssueType.UnsafeFood, "Spoiled food."))).Content.ReadFromJsonAsync<IssueReportResponse>())!;
+
+                // 1. Non-admin users denied -> 403 Forbidden
+                Assert.Equal(HttpStatusCode.Forbidden, (await reporterClient.GetAsync("/api/v1/admin/issues")).StatusCode);
+                Assert.Equal(HttpStatusCode.Forbidden, (await donorClient.GetAsync($"/api/v1/admin/issues/{issue.Id}")).StatusCode);
+
+                // 2. Admin can query filtered queue & detail -> 200 OK
+                var queueResp = await adminClient.GetAsync("/api/v1/admin/issues?status=Open&issueType=UnsafeFood&targetKind=Offer");
+                Assert.Equal(HttpStatusCode.OK, queueResp.StatusCode);
+                var queue = (await queueResp.Content.ReadFromJsonAsync<PagedIssueQueueResponse>())!;
+                Assert.Contains(queue.Items, i => i.Id == issue.Id);
+
+                var detailResp = await adminClient.GetAsync($"/api/v1/admin/issues/{issue.Id}");
+                Assert.Equal(HttpStatusCode.OK, detailResp.StatusCode);
+                var detail = (await detailResp.Content.ReadFromJsonAsync<AdminIssueDetailResponse>())!;
+                Assert.Equal(issue.Id, detail.Report.Id);
+                Assert.NotEmpty(detail.Audits);
+            }
+            finally
+            {
+                using var scope = factory.Services.CreateScope();
+                var modDb = scope.ServiceProvider.GetRequiredService<ModerationDbContext>();
+                var offersDb = scope.ServiceProvider.GetRequiredService<OffersDbContext>();
+
+                var issueIds = await modDb.IssueReports.Where(i => i.OfferId == offer.Id).Select(i => i.Id).ToListAsync();
+                if (issueIds.Count > 0)
+                {
+                    await modDb.IssueAuditRecords.Where(a => issueIds.Contains(a.IssueReportId)).ExecuteDeleteAsync();
+                    await modDb.IssueReports.Where(i => issueIds.Contains(i.Id)).ExecuteDeleteAsync();
+                }
+
+                await offersDb.FoodOffers.Where(o => o.Id == offer.Id).ExecuteDeleteAsync();
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempStorageRoot))
+            {
+                Directory.Delete(tempStorageRoot, recursive: true);
+            }
+        }
+    }
+
+    private static async Task<OrganizationSummaryResponse> CreateAndVerifyOrgAsync(
+        HttpClient memberClient,
+        HttpClient adminClient,
+        string name,
+        OrganizationType type)
+    {
+        var org = (await (await memberClient.PostAsJsonAsync("/api/v1/organizations", new CreateOrganizationRequest(
+            name,
+            type,
+            $"REG-{Guid.NewGuid():N}"[..12]))).Content.ReadFromJsonAsync<OrganizationSummaryResponse>())!;
+
+        Assert.Equal(HttpStatusCode.OK, (await memberClient.PutAsJsonAsync(
+            $"/api/v1/organizations/{org.Id}/profile",
+            new UpdateOrganizationProfileRequest("10 Private St", "Colombo", "Colombo", "00100", "+94 11 111 2222", "org@foodloop.lk", "Colombo", 6.9271, 79.8612))).StatusCode);
+
+        var pdfBytes = "%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"u8.ToArray();
+        using var form = new MultipartFormDataContent();
+        var fileContent = new ByteArrayContent(pdfBytes);
+        fileContent.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
+        form.Add(fileContent, "file", "cert.pdf");
+        Assert.Equal(HttpStatusCode.Created, (await memberClient.PostAsync($"/api/v1/organizations/{org.Id}/evidence", form)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await memberClient.PostAsync($"/api/v1/organizations/{org.Id}/verification/submit", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await adminClient.PostAsJsonAsync($"/api/v1/admin/organizations/{org.Id}/approve", new VerificationDecisionRequest("OK"))).StatusCode);
+
+        return org;
+    }
+
+    private static async Task<string> RegisterVerifyAndLoginAsync(
+        HttpClient client,
+        CapturingSender sender,
+        string email,
+        PlatformRole role)
+    {
+        var reg = await client.PostAsJsonAsync("/api/v1/auth/register", new { email, password = "StrongPassword#2026!", fullName = "Queue User", role });
+        Assert.Equal(HttpStatusCode.Accepted, reg.StatusCode);
+
+        Assert.True(sender.Tokens.TryGetValue(email, out var token));
+        var verify = await client.PostAsJsonAsync("/api/v1/auth/verify-email", new { token });
+        Assert.Equal(HttpStatusCode.OK, verify.StatusCode);
+
+        var login = await client.PostAsJsonAsync("/api/v1/auth/login", new { email, password = "StrongPassword#2026!" });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        return (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!;
+    }
+}

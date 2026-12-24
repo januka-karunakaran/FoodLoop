@@ -14,6 +14,18 @@ public interface IIssueReportRepository
 
     Task<IssueEvidence?> FindEvidenceByIdAsync(Guid issueId, Guid evidenceId, CancellationToken cancellationToken);
 
+    Task<(IReadOnlyList<IssueReport> Items, int TotalCount)> QueryQueueAsync(
+        IssueStatus? status,
+        IssueType? issueType,
+        IssueTargetKind? targetKind,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken);
+
+    Task<(IssueReport Report, IReadOnlyList<IssueEvidence> Evidences, IReadOnlyList<IssueAuditRecord> Audits)?> GetDetailAsync(
+        Guid issueId,
+        CancellationToken cancellationToken);
+
     Task<Result> CreateAsync(IssueReport report, IssueAuditRecord auditRecord, CancellationToken cancellationToken);
 
     Task<Result> AddEvidenceAsync(IssueEvidence evidence, IssueAuditRecord auditRecord, CancellationToken cancellationToken);
@@ -48,6 +60,69 @@ public sealed class IssueReportRepository(ModerationDbContext dbContext) : IIssu
         => dbContext.IssueEvidences
             .AsNoTracking()
             .FirstOrDefaultAsync(e => e.Id == evidenceId && e.IssueReportId == issueId, cancellationToken);
+
+    public async Task<(IReadOnlyList<IssueReport> Items, int TotalCount)> QueryQueueAsync(
+        IssueStatus? status,
+        IssueType? issueType,
+        IssueTargetKind? targetKind,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var query = dbContext.IssueReports.AsNoTracking();
+
+        if (status.HasValue)
+        {
+            query = query.Where(r => r.Status == status.Value);
+        }
+
+        if (issueType.HasValue)
+        {
+            query = query.Where(r => r.IssueType == issueType.Value);
+        }
+
+        if (targetKind.HasValue)
+        {
+            query = query.Where(r => r.TargetKind == targetKind.Value);
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        var items = await query
+            .OrderByDescending(r => r.CreatedAtUtc)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        return (items, totalCount);
+    }
+
+    public async Task<(IssueReport Report, IReadOnlyList<IssueEvidence> Evidences, IReadOnlyList<IssueAuditRecord> Audits)?> GetDetailAsync(
+        Guid issueId,
+        CancellationToken cancellationToken)
+    {
+        var report = await dbContext.IssueReports
+            .AsNoTracking()
+            .FirstOrDefaultAsync(r => r.Id == issueId, cancellationToken);
+
+        if (report is null)
+        {
+            return null;
+        }
+
+        var evidences = await dbContext.IssueEvidences
+            .AsNoTracking()
+            .Where(e => e.IssueReportId == issueId)
+            .OrderBy(e => e.UploadedAtUtc)
+            .ToListAsync(cancellationToken);
+
+        var audits = await dbContext.IssueAuditRecords
+            .AsNoTracking()
+            .Where(a => a.IssueReportId == issueId)
+            .OrderBy(a => a.OccurredAtUtc)
+            .ToListAsync(cancellationToken);
+
+        return (report, evidences, audits);
+    }
 
     public async Task<Result> AddEvidenceAsync(IssueEvidence evidence, IssueAuditRecord auditRecord, CancellationToken cancellationToken)
     {
