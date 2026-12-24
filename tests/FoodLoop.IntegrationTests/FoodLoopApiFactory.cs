@@ -13,11 +13,13 @@ public sealed class FoodLoopApiFactory(PostgresContainerFixture fixture) : WebAp
     {
         builder.UseEnvironment("Development");
         builder.UseSetting("Database:ConnectionString", fixture.ConnectionString);
+        builder.UseSetting("Hangfire:Enabled", "true");
         builder.ConfigureAppConfiguration((_, config) =>
         {
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Database:ConnectionString"] = fixture.ConnectionString
+                ["Database:ConnectionString"] = fixture.ConnectionString,
+                ["Hangfire:Enabled"] = "true"
             });
         });
     }

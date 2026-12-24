@@ -7,6 +7,7 @@ using FoodLoop.Api.Endpoints;
 using FoodLoop.Api.Health;
 using FoodLoop.Api.Options;
 using FoodLoop.Infrastructure;
+using FoodLoop.Infrastructure.BackgroundJobs;
 using FoodLoop.Modules.Claims;
 using FoodLoop.Modules.Discovery;
 using FoodLoop.Modules.Identity;
@@ -166,6 +167,7 @@ builder.Services.AddApiVersioning(options =>
 
 builder.Services.AddHealthChecks()
     .AddCheck<PostgresReadinessHealthCheck>("postgres", tags: ["ready"]);
+builder.Services.AddFoodLoopHangfire(builder.Configuration, databaseOptions.ConnectionString);
 
 var rateLimitOptions = builder.Configuration
     .GetSection(AuthRateLimitOptions.SectionName)
@@ -214,6 +216,7 @@ app.UseStatusCodePages();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseFoodLoopHangfireDashboard(builder.Configuration);
 
 if (app.Environment.IsDevelopment())
 {
