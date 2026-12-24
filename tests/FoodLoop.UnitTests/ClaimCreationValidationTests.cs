@@ -48,6 +48,9 @@ public sealed class ClaimCreationValidationTests
 
     private sealed class StubClaimRepo : IClaimReservationRepository
     {
+        public Task<Claim?> FindByIdempotencyKeyAsync(Guid recipientOrganizationId, string idempotencyKey, CancellationToken cancellationToken)
+            => Task.FromResult<Claim?>(null);
+
         public Task<Result> SaveNewClaimAtomicAsync(
             Claim claim, InventoryReservation reservation, ClaimAuditRecord auditRecord, Func<Task<Result>>? postInsertCheck, CancellationToken cancellationToken)
             => Task.FromResult(Result.Success());

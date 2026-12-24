@@ -25,14 +25,16 @@ public sealed record ClaimResponse(
     string UnitCode,
     DateTimeOffset PickupDeadlineUtc,
     DateTimeOffset HoldExpiresAtUtc,
-    DateTimeOffset CreatedAtUtc);
+    DateTimeOffset CreatedAtUtc,
+    bool IsIdempotentReplay = false);
 
 public interface IClaimService
 {
     Task<Result<ClaimResponse>> CreateClaimAsync(
         Guid actorAccountId,
         CreateClaimRequest request,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        string? idempotencyKey = null);
 }
 
 /// <summary>
@@ -48,9 +50,19 @@ public sealed class ClaimService(
     public async Task<Result<ClaimResponse>> CreateClaimAsync(
         Guid actorAccountId,
         CreateClaimRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? idempotencyKey = null)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        var normalizedKeyResult = ClaimIdempotencyFingerprint.NormalizeKey(idempotencyKey);
+        if (normalizedKeyResult.IsFailure)
+        {
+            return Result.Failure<ClaimResponse>(normalizedKeyResult.Error);
+        }
+
+        var normalizedKey = normalizedKeyResult.Value;
+        var fingerprint = normalizedKey is null ? null : ClaimIdempotencyFingerprint.Compute(request);
 
         if (request.OfferId == Guid.Empty || request.RecipientOrganizationId == Guid.Empty)
         {
@@ -97,6 +109,18 @@ public sealed class ClaimService(
             return Result.Failure<ClaimResponse>(error);
         }
 
+        if (normalizedKey is not null)
+        {
+            var existing = await claimRepository.FindByIdempotencyKeyAsync(
+                request.RecipientOrganizationId,
+                normalizedKey,
+                cancellationToken);
+            if (existing is not null)
+            {
+                return ResolveIdempotentMatch(existing, fingerprint!);
+            }
+        }
+
         var now = timeProvider.GetUtcNow();
         var allocation = await reservationStore.AllocateWithRowLockAsync(
             request.OfferId,
@@ -138,8 +162,8 @@ public sealed class ClaimService(
             alloc.UnitCode,
             pickupDeadline,
             holdExpires,
-            idempotencyKey: null,
-            payloadFingerprint: null,
+            normalizedKey,
+            fingerprint,
             now);
 
         var reservation = InventoryReservation.CreateActive(
@@ -167,6 +191,19 @@ public sealed class ClaimService(
             if (saveResult.IsFailure)
             {
                 await reservationStore.ReleaseWithRowLockAsync(request.OfferId, request.Quantity, actorAccountId, now, cancellationToken);
+
+                if (saveResult.Error.Code == "claims.duplicate_idempotency_key" && normalizedKey is not null)
+                {
+                    var racedExisting = await claimRepository.FindByIdempotencyKeyAsync(
+                        request.RecipientOrganizationId,
+                        normalizedKey,
+                        cancellationToken);
+                    if (racedExisting is not null)
+                    {
+                        return ResolveIdempotentMatch(racedExisting, fingerprint!);
+                    }
+                }
+
                 return Result.Failure<ClaimResponse>(saveResult.Error);
             }
         }
@@ -179,7 +216,19 @@ public sealed class ClaimService(
         return Result.Success(ToResponse(claim));
     }
 
-    internal static ClaimResponse ToResponse(Claim claim)
+    private static Result<ClaimResponse> ResolveIdempotentMatch(Claim existing, string fingerprint)
+    {
+        if (!string.Equals(existing.PayloadFingerprint, fingerprint, StringComparison.Ordinal))
+        {
+            return Result.Failure<ClaimResponse>(new Error(
+                "claims.idempotency_conflict",
+                "Idempotency-Key was already used with a different claim payload."));
+        }
+
+        return Result.Success(ToResponse(existing, isIdempotentReplay: true));
+    }
+
+    internal static ClaimResponse ToResponse(Claim claim, bool isIdempotentReplay = false)
         => new(
             claim.Id,
             claim.OfferId,
@@ -191,5 +240,6 @@ public sealed class ClaimService(
             claim.UnitCode,
             claim.PickupDeadlineUtc,
             claim.HoldExpiresAtUtc,
-            claim.CreatedAtUtc);
+            claim.CreatedAtUtc,
+            isIdempotentReplay);
 }

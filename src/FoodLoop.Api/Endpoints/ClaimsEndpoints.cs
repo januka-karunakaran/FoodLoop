@@ -21,6 +21,7 @@ public static class ClaimsEndpoints
         claims.MapPost("/", async (
                 CreateClaimRequest request,
                 ClaimsPrincipal user,
+                HttpContext httpContext,
                 IClaimService claimService,
                 CancellationToken cancellationToken) =>
             {
@@ -29,10 +30,17 @@ public static class ClaimsEndpoints
                     return Results.Unauthorized();
                 }
 
-                var result = await claimService.CreateClaimAsync(accountId, request, cancellationToken);
+                var idempotencyKey = httpContext.Request.Headers["Idempotency-Key"].FirstOrDefault();
+                var result = await claimService.CreateClaimAsync(accountId, request, cancellationToken, idempotencyKey);
                 if (result.IsFailure)
                 {
                     return MapClaimError(result.Error);
+                }
+
+                if (result.Value.IsIdempotentReplay)
+                {
+                    httpContext.Response.Headers["X-Idempotency-Replay"] = "true";
+                    return Results.Ok(result.Value);
                 }
 
                 return Results.Created($"/api/v1/claims/{result.Value.Id}", result.Value);
