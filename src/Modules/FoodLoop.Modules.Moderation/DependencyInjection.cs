@@ -1,3 +1,4 @@
+using FoodLoop.Modules.Moderation.Application;
 using FoodLoop.Modules.Moderation.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,6 +36,8 @@ public static class DependencyInjection
         });
 
         services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<IIssueReportRepository, IssueReportRepository>();
+        services.AddScoped<IIssueReportingService, IssueReportingService>();
         return services;
     }
 }
