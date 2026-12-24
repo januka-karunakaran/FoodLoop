@@ -246,6 +246,7 @@ v1.MapOrganizationsEndpoints();
 v1.MapOffersEndpoints();
 v1.MapSafetyEndpoints();
 v1.MapDiscoveryEndpoints();
+v1.MapClaimsEndpoints();
 
 v1.MapGet("/system/info", () => Results.Ok(Result.Success(new
 {
