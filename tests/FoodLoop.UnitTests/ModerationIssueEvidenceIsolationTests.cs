@@ -39,6 +39,9 @@ public sealed class ModerationIssueEvidenceIsolationTests
             Evidences.Add(evidence);
             return Task.FromResult(Result.Success());
         }
+
+        public Task<Result<T>> ExecuteWithRowLockAsync<T>(Guid issueId, Func<IssueReport, CancellationToken, Task<Result<(T Value, IssueAuditRecord Audit)>>> action, CancellationToken cancellationToken)
+            => Task.FromResult(Result.Failure<T>(new Error("moderation.not_found", "Not found.")));
     }
 
     private sealed class InMemoryPrivateStorage : IPrivateObjectStorage
