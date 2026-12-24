@@ -135,6 +135,18 @@ public sealed class ClaimService(
 
         if (allocation.IsFailure)
         {
+            if (normalizedKey is not null)
+            {
+                var racedExisting = await claimRepository.FindByIdempotencyKeyAsync(
+                    request.RecipientOrganizationId,
+                    normalizedKey,
+                    cancellationToken);
+                if (racedExisting is not null)
+                {
+                    return ResolveIdempotentMatch(racedExisting, fingerprint!);
+                }
+            }
+
             return Result.Failure<ClaimResponse>(allocation.Error);
         }
 

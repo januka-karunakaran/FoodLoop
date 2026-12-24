@@ -39,8 +39,10 @@ public static class DependencyInjection
         services.AddOptions<ClaimOptions>();
         services.AddScoped<IClaimReservationRepository, ClaimReservationRepository>();
         services.AddScoped<IClaimQueryRepository, ClaimQueryRepository>();
+        services.AddScoped<IClaimDecisionRepository, ClaimDecisionRepository>();
         services.AddScoped<IClaimService, ClaimService>();
         services.AddScoped<IClaimQueryService, ClaimQueryService>();
+        services.AddScoped<IClaimDecisionService, ClaimDecisionService>();
 
         return services;
     }

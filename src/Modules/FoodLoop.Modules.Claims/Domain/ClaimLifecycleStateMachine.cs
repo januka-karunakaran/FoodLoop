@@ -12,12 +12,23 @@ public static class ClaimLifecycleStateMachine
         {
             [ClaimStatus.Reserved] = new HashSet<ClaimStatus>
             {
+                ClaimStatus.Accepted,
+                ClaimStatus.Rejected,
                 ClaimStatus.PickupInProgress,
                 ClaimStatus.Collected,
                 ClaimStatus.CancelledByRecipient,
                 ClaimStatus.CancelledByDonor,
                 ClaimStatus.Expired
             },
+            [ClaimStatus.Accepted] = new HashSet<ClaimStatus>
+            {
+                ClaimStatus.PickupInProgress,
+                ClaimStatus.Collected,
+                ClaimStatus.CancelledByRecipient,
+                ClaimStatus.CancelledByDonor,
+                ClaimStatus.Expired
+            },
+            [ClaimStatus.Rejected] = new HashSet<ClaimStatus>(),
             [ClaimStatus.PickupInProgress] = new HashSet<ClaimStatus>
             {
                 ClaimStatus.Collected,

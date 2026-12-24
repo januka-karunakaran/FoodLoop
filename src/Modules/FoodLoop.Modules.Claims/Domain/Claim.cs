@@ -9,7 +9,9 @@ public enum ClaimStatus
     Collected = 3,
     CancelledByRecipient = 4,
     CancelledByDonor = 5,
-    Expired = 6
+    Expired = 6,
+    Accepted = 7,
+    Rejected = 8
 }
 
 /// <summary>
@@ -37,6 +39,9 @@ public sealed class Claim
     public string? PayloadFingerprint { get; private set; }
     public string? CancellationReason { get; private set; }
     public DateTimeOffset? CancelledAtUtc { get; private set; }
+    public DateTimeOffset? AcceptedAtUtc { get; private set; }
+    public string? RejectionReason { get; private set; }
+    public DateTimeOffset? RejectedAtUtc { get; private set; }
     public DateTimeOffset? CollectedAtUtc { get; private set; }
     public long ConcurrencyVersion { get; private set; }
     public DateTimeOffset CreatedAtUtc { get; private set; }
@@ -130,6 +135,48 @@ public sealed class Claim
         ConcurrencyVersion++;
     }
 
+    public Result Accept(InventoryReservation reservation, Guid actorAccountId, DateTimeOffset utcNow)
+    {
+        var check = ClaimLifecycleStateMachine.EnsureCanTransition(Status, ClaimStatus.Accepted);
+        if (check.IsFailure)
+        {
+            return check;
+        }
+
+        if (reservation.Status != ReservationStatus.Active)
+        {
+            return Result.Failure(new Error("claims.reservation_not_active", "Reservation is not active."));
+        }
+
+        SetStatus(ClaimStatus.Accepted, actorAccountId, utcNow);
+        return Result.Success();
+    }
+
+    public Result Reject(InventoryReservation reservation, string reason, Guid actorAccountId, DateTimeOffset utcNow)
+    {
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > MaxCancellationReasonLength)
+        {
+            return Result.Failure(new Error(
+                "claims.invalid_reason",
+                $"Rejection reason is required and must not exceed {MaxCancellationReasonLength} characters."));
+        }
+
+        var check = ClaimLifecycleStateMachine.EnsureCanTransition(Status, ClaimStatus.Rejected);
+        if (check.IsFailure)
+        {
+            return check;
+        }
+
+        if (reservation.Status != ReservationStatus.Active)
+        {
+            return Result.Failure(new Error("claims.reservation_not_active", "Reservation is not active."));
+        }
+
+        SetStatus(ClaimStatus.Rejected, actorAccountId, utcNow, reason);
+        reservation.MarkReleased(utcNow);
+        return Result.Success();
+    }
+
     public Result StartPickup(InventoryReservation reservation, Guid actorAccountId, DateTimeOffset utcNow)
     {
         var check = ClaimLifecycleStateMachine.EnsureCanTransition(Status, ClaimStatus.PickupInProgress);
@@ -199,6 +246,15 @@ public sealed class Claim
         {
             CancellationReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
             CancelledAtUtc = utcNow;
+        }
+        else if (newStatus == ClaimStatus.Accepted)
+        {
+            AcceptedAtUtc = utcNow;
+        }
+        else if (newStatus == ClaimStatus.Rejected)
+        {
+            RejectionReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+            RejectedAtUtc = utcNow;
         }
         else if (newStatus == ClaimStatus.Collected)
         {
