@@ -1,0 +1,125 @@
+using FoodLoop.SharedKernel;
+
+namespace FoodLoop.Modules.Pickup.Domain;
+
+/// <summary>
+/// Represents a scheduled pickup and handover lifecycle linked 1:1 to an accepted claim.
+/// </summary>
+public sealed class PickupCollection
+{
+    public const int QuantityScale = 3;
+    public const int MaxUnitCodeLength = 64;
+    public const int MaxReasonLength = 500;
+    public const int MaxCodeHashLength = 128;
+
+    public Guid Id { get; private set; }
+    public Guid ClaimId { get; private set; }
+    public Guid OfferId { get; private set; }
+    public Guid DonorOrganizationId { get; private set; }
+    public Guid RecipientOrganizationId { get; private set; }
+    public PickupStatus Status { get; private set; }
+    public decimal ExpectedQuantity { get; private set; }
+    public decimal? ActualCollectedQuantity { get; private set; }
+    public string UnitCode { get; private set; } = string.Empty;
+    public DateTimeOffset ScheduledStartUtc { get; private set; }
+    public DateTimeOffset ScheduledEndUtc { get; private set; }
+    public Guid? AssignedCollectorAccountId { get; private set; }
+    public DateTimeOffset? AssignedAtUtc { get; private set; }
+    public DateTimeOffset? EnRouteAtUtc { get; private set; }
+    public DateTimeOffset? ArrivedAtUtc { get; private set; }
+    public DateTimeOffset? CompletedAtUtc { get; private set; }
+    public DateTimeOffset? CancelledAtUtc { get; private set; }
+    public string? CancellationReason { get; private set; }
+    public string? PartialCollectionReason { get; private set; }
+    public string? PickupCodeHash { get; private set; }
+    public DateTimeOffset? PickupCodeExpiresAtUtc { get; private set; }
+    public int CodeFailedAttempts { get; private set; }
+    public DateTimeOffset? CodeLockedUntilUtc { get; private set; }
+    public DateTimeOffset? DonorConfirmedAtUtc { get; private set; }
+    public DateTimeOffset? RecipientConfirmedAtUtc { get; private set; }
+    public long ConcurrencyVersion { get; private set; }
+    public DateTimeOffset CreatedAtUtc { get; private set; }
+    public DateTimeOffset UpdatedAtUtc { get; private set; }
+
+    private PickupCollection()
+    {
+    }
+
+    public static PickupCollection CreateScheduled(
+        Guid claimId,
+        Guid offerId,
+        Guid donorOrganizationId,
+        Guid recipientOrganizationId,
+        decimal expectedQuantity,
+        string unitCode,
+        DateTimeOffset scheduledStartUtc,
+        DateTimeOffset scheduledEndUtc,
+        DateTimeOffset utcNow)
+    {
+        if (claimId == Guid.Empty)
+        {
+            throw new ArgumentException("ClaimId is required.", nameof(claimId));
+        }
+
+        if (offerId == Guid.Empty)
+        {
+            throw new ArgumentException("OfferId is required.", nameof(offerId));
+        }
+
+        if (donorOrganizationId == Guid.Empty)
+        {
+            throw new ArgumentException("DonorOrganizationId is required.", nameof(donorOrganizationId));
+        }
+
+        if (recipientOrganizationId == Guid.Empty)
+        {
+            throw new ArgumentException("RecipientOrganizationId is required.", nameof(recipientOrganizationId));
+        }
+
+        if (expectedQuantity <= 0m || decimal.Round(expectedQuantity, QuantityScale) != expectedQuantity)
+        {
+            throw new ArgumentOutOfRangeException(nameof(expectedQuantity), "Expected quantity must be positive with at most 3 decimal places.");
+        }
+
+        if (string.IsNullOrWhiteSpace(unitCode))
+        {
+            throw new ArgumentException("UnitCode is required.", nameof(unitCode));
+        }
+
+        if (scheduledEndUtc <= scheduledStartUtc)
+        {
+            throw new ArgumentException("Scheduled end must be after scheduled start.", nameof(scheduledEndUtc));
+        }
+
+        return new PickupCollection
+        {
+            Id = Guid.NewGuid(),
+            ClaimId = claimId,
+            OfferId = offerId,
+            DonorOrganizationId = donorOrganizationId,
+            RecipientOrganizationId = recipientOrganizationId,
+            Status = PickupStatus.Scheduled,
+            ExpectedQuantity = expectedQuantity,
+            UnitCode = unitCode.Trim(),
+            ScheduledStartUtc = scheduledStartUtc,
+            ScheduledEndUtc = scheduledEndUtc,
+            ConcurrencyVersion = 1,
+            CreatedAtUtc = utcNow,
+            UpdatedAtUtc = utcNow
+        };
+    }
+
+    public Result TransitionTo(PickupStatus target, DateTimeOffset utcNow)
+    {
+        var check = PickupLifecycleStateMachine.EnsureCanTransition(Status, target);
+        if (check.IsFailure)
+        {
+            return check;
+        }
+
+        Status = target;
+        UpdatedAtUtc = utcNow;
+        ConcurrencyVersion++;
+        return Result.Success();
+    }
+}
