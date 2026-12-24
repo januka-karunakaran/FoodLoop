@@ -117,6 +117,7 @@ public static class ClaimsEndpoints
 
         claims.MapPost("/{claimId:guid}/approve", async (
                 Guid claimId,
+                ApproveClaimRequest? request,
                 ClaimsPrincipal user,
                 IClaimDecisionService decisionService,
                 CancellationToken cancellationToken) =>
@@ -126,7 +127,11 @@ public static class ClaimsEndpoints
                     return Results.Unauthorized();
                 }
 
-                var result = await decisionService.ApproveClaimAsync(accountId, claimId, cancellationToken);
+                var result = await decisionService.ApproveClaimAsync(
+                    accountId,
+                    claimId,
+                    cancellationToken,
+                    request?.ApprovedQuantity);
                 return result.IsFailure ? MapClaimError(result.Error) : Results.Ok(result.Value);
             });
 
@@ -173,7 +178,9 @@ public static class ClaimsEndpoints
                 or "claims.stale_offer_quantity"
                 or "claims.concurrent_conflict"
                 or "claims.invalid_transition"
-                or "claims.reservation_not_active" => StatusCodes.Status409Conflict,
+                or "claims.reservation_not_active"
+                or "claims.partial_approval_disabled"
+                or "claims.approved_quantity_exceeds_claimed" => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest
         };
 

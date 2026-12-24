@@ -137,19 +137,55 @@ public sealed class Claim
 
     public Result Accept(InventoryReservation reservation, Guid actorAccountId, DateTimeOffset utcNow)
     {
+        var result = AcceptWithPartial(reservation, actorAccountId, utcNow, null);
+        return result.IsSuccess ? Result.Success() : Result.Failure(result.Error);
+    }
+
+    public Result<decimal> AcceptWithPartial(
+        InventoryReservation reservation,
+        Guid actorAccountId,
+        DateTimeOffset utcNow,
+        decimal? approvedQuantity)
+    {
         var check = ClaimLifecycleStateMachine.EnsureCanTransition(Status, ClaimStatus.Accepted);
         if (check.IsFailure)
         {
-            return check;
+            return Result.Failure<decimal>(check.Error);
         }
 
         if (reservation.Status != ReservationStatus.Active)
         {
-            return Result.Failure(new Error("claims.reservation_not_active", "Reservation is not active."));
+            return Result.Failure<decimal>(new Error("claims.reservation_not_active", "Reservation is not active."));
+        }
+
+        var excessQuantity = 0m;
+        if (approvedQuantity.HasValue)
+        {
+            var qty = approvedQuantity.Value;
+            if (qty <= 0m || decimal.Round(qty, QuantityScale) != qty)
+            {
+                return Result.Failure<decimal>(new Error(
+                    "claims.invalid_quantity",
+                    "Approved quantity must be positive with at most 3 decimal places."));
+            }
+
+            if (qty > ClaimedQuantity)
+            {
+                return Result.Failure<decimal>(new Error(
+                    "claims.approved_quantity_exceeds_claimed",
+                    $"Approved quantity {qty} cannot exceed claimed quantity {ClaimedQuantity}."));
+            }
+
+            excessQuantity = ClaimedQuantity - qty;
+            if (excessQuantity > 0m)
+            {
+                ClaimedQuantity = qty;
+                reservation.ReduceReservedQuantity(qty, utcNow);
+            }
         }
 
         SetStatus(ClaimStatus.Accepted, actorAccountId, utcNow);
-        return Result.Success();
+        return Result.Success(excessQuantity);
     }
 
     public Result Reject(InventoryReservation reservation, string reason, Guid actorAccountId, DateTimeOffset utcNow)

@@ -12,6 +12,8 @@ public sealed class ClaimOptions
 
     public decimal? AutoAcceptMaxQuantity { get; set; }
 
+    public bool AllowPartialApproval { get; set; } = true;
+
     public bool ShouldAutoAccept(decimal quantity)
         => AutoAcceptEnabled && (!AutoAcceptMaxQuantity.HasValue || quantity <= AutoAcceptMaxQuantity.Value);
 }
