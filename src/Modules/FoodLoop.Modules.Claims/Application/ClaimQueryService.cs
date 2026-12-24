@@ -11,6 +11,19 @@ public sealed record ClaimListResponse(
     int PageSize,
     int TotalCount);
 
+public sealed record ClaimPrivatePickupDetailsResponse(
+    Guid ClaimId,
+    Guid OfferId,
+    ClaimStatus ClaimStatus,
+    string PickupAddress,
+    string PickupCity,
+    string PickupDistrict,
+    double Latitude,
+    double Longitude,
+    DateTimeOffset PickupWindowStartUtc,
+    DateTimeOffset PickupWindowEndUtc,
+    string? HandlingNotes);
+
 public interface IClaimQueryService
 {
     Task<Result<ClaimListResponse>> ListRecipientClaimsAsync(
@@ -35,6 +48,12 @@ public interface IClaimQueryService
         Guid claimId,
         bool isAdministrator,
         CancellationToken cancellationToken);
+
+    Task<Result<ClaimPrivatePickupDetailsResponse>> GetPrivatePickupDetailsAsync(
+        Guid actorAccountId,
+        Guid claimId,
+        bool isAdministrator,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -43,7 +62,9 @@ public interface IClaimQueryService
 public sealed class ClaimQueryService(
     IClaimQueryRepository queryRepository,
     IRecipientOrganizationGuard recipientGuard,
-    IDonorOrganizationGuard donorGuard) : IClaimQueryService
+    IDonorOrganizationGuard donorGuard,
+    IOfferPrivatePickupReader? pickupReader = null,
+    TimeProvider? timeProvider = null) : IClaimQueryService
 {
     public const int DefaultPageSize = 20;
     public const int MaxPageSize = 100;
@@ -162,6 +183,92 @@ public sealed class ClaimQueryService(
         }
 
         return Result.Success(ClaimService.ToResponse(claim));
+    }
+
+    public async Task<Result<ClaimPrivatePickupDetailsResponse>> GetPrivatePickupDetailsAsync(
+        Guid actorAccountId,
+        Guid claimId,
+        bool isAdministrator,
+        CancellationToken cancellationToken)
+    {
+        if (claimId == Guid.Empty)
+        {
+            return Result.Failure<ClaimPrivatePickupDetailsResponse>(
+                new Error("claims.invalid_identifiers", "ClaimId is required."));
+        }
+
+        var claim = await queryRepository.FindByIdAsync(claimId, cancellationToken);
+        if (claim is null)
+        {
+            return Result.Failure<ClaimPrivatePickupDetailsResponse>(
+                new Error("claims.not_found", "Claim was not found."));
+        }
+
+        if (!isAdministrator)
+        {
+            var recipientAccess = await recipientGuard.CheckDiscoveryAccessAsync(
+                claim.RecipientOrganizationId,
+                actorAccountId,
+                cancellationToken);
+
+            if (recipientAccess.Status == RecipientDiscoveryAccessStatus.Allowed)
+            {
+                if (claim.Status is not (ClaimStatus.Accepted or ClaimStatus.PickupInProgress))
+                {
+                    return Result.Failure<ClaimPrivatePickupDetailsResponse>(
+                        new Error(
+                            "claims.pickup_details_not_authorized",
+                            $"Private pickup details are only available for accepted claims (current status: '{claim.Status}')."));
+                }
+
+                var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
+                if (now >= claim.PickupDeadlineUtc)
+                {
+                    return Result.Failure<ClaimPrivatePickupDetailsResponse>(
+                        new Error(
+                            "claims.pickup_details_expired",
+                            "Private pickup details are no longer available because the pickup deadline has passed."));
+                }
+            }
+            else
+            {
+                var donorAccess = await donorGuard.CheckDraftAccessAsync(
+                    claim.DonorOrganizationId,
+                    actorAccountId,
+                    cancellationToken);
+
+                if (donorAccess.Status != DonorOfferAccessStatus.Allowed)
+                {
+                    return Result.Failure<ClaimPrivatePickupDetailsResponse>(
+                        new Error("claims.forbidden", "You do not have permission to view private pickup details for this claim."));
+                }
+            }
+        }
+
+        if (pickupReader is null)
+        {
+            throw new InvalidOperationException("IOfferPrivatePickupReader is not configured.");
+        }
+
+        var details = await pickupReader.GetPrivatePickupDetailsAsync(claim.OfferId, cancellationToken);
+        if (details is null)
+        {
+            return Result.Failure<ClaimPrivatePickupDetailsResponse>(
+                new Error("offers.not_found", "Offer pickup details were not found."));
+        }
+
+        return Result.Success(new ClaimPrivatePickupDetailsResponse(
+            claim.Id,
+            claim.OfferId,
+            claim.Status,
+            details.PickupAddress,
+            details.PickupCity,
+            details.PickupDistrict,
+            details.Latitude,
+            details.Longitude,
+            details.PickupWindowStartUtc,
+            details.PickupWindowEndUtc,
+            details.HandlingNotes));
     }
 
     private static (int Page, int PageSize) NormalizePaging(int page, int pageSize)
