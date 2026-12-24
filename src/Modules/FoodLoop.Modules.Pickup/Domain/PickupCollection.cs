@@ -109,6 +109,28 @@ public sealed class PickupCollection
         };
     }
 
+    public Result AssignCollector(Guid collectorAccountId, DateTimeOffset utcNow)
+    {
+        if (collectorAccountId == Guid.Empty)
+        {
+            return Result.Failure(new Error("pickup.invalid_identifiers", "CollectorAccountId is required."));
+        }
+
+        if (Status is not (PickupStatus.Scheduled or PickupStatus.CollectorAssigned))
+        {
+            return Result.Failure(new Error(
+                "pickup.invalid_transition",
+                $"Collector cannot be assigned when pickup is in '{Status}' status."));
+        }
+
+        AssignedCollectorAccountId = collectorAccountId;
+        AssignedAtUtc = utcNow;
+        Status = PickupStatus.CollectorAssigned;
+        UpdatedAtUtc = utcNow;
+        ConcurrencyVersion++;
+        return Result.Success();
+    }
+
     public Result RescheduleWindow(DateTimeOffset scheduledStartUtc, DateTimeOffset scheduledEndUtc, DateTimeOffset utcNow)
     {
         if (Status is not (PickupStatus.Scheduled or PickupStatus.CollectorAssigned or PickupStatus.EnRoute))

@@ -68,6 +68,23 @@ public static class PickupEndpoints
             })
             .AddEndpointFilter<ValidationFilter<ReschedulePickupWindowRequest>>();
 
+        pickups.MapPost("/{pickupId:guid}/assign-collector", async (
+                Guid pickupId,
+                AssignCollectorRequest request,
+                ClaimsPrincipal user,
+                IPickupService pickupService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await pickupService.AssignCollectorAsync(accountId, pickupId, request, cancellationToken);
+                return result.IsFailure ? MapPickupError(result.Error) : Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<AssignCollectorRequest>>();
+
         return v1;
     }
 
@@ -84,7 +101,7 @@ public static class PickupEndpoints
         var statusCode = error.Code switch
         {
             "claims.not_found" or "pickup.not_found" => StatusCodes.Status404NotFound,
-            "pickup.forbidden" => StatusCodes.Status403Forbidden,
+            "pickup.forbidden" or "pickup.invalid_collector" => StatusCodes.Status403Forbidden,
             "pickup.claim_not_accepted"
                 or "pickup.claim_expired"
                 or "pickup.already_exists"
@@ -118,5 +135,13 @@ public sealed class ReschedulePickupWindowRequestValidator : AbstractValidator<R
         RuleFor(x => x.ScheduledEndUtc)
             .GreaterThan(x => x.ScheduledStartUtc)
             .WithMessage("ScheduledEndUtc must be after ScheduledStartUtc.");
+    }
+}
+
+public sealed class AssignCollectorRequestValidator : AbstractValidator<AssignCollectorRequest>
+{
+    public AssignCollectorRequestValidator()
+    {
+        RuleFor(x => x.CollectorAccountId).NotEmpty();
     }
 }
