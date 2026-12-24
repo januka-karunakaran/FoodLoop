@@ -147,6 +147,36 @@ public static class PickupEndpoints
             })
             .AddEndpointFilter<ValidationFilter<VerifyPickupCodeRequest>>();
 
+        pickups.MapPost("/{pickupId:guid}/confirm-donor", async (
+                Guid pickupId,
+                ClaimsPrincipal user,
+                IPickupService pickupService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await pickupService.ConfirmDonorHandoverAsync(accountId, pickupId, cancellationToken);
+                return result.IsFailure ? MapPickupError(result.Error) : Results.Ok(result.Value);
+            });
+
+        pickups.MapPost("/{pickupId:guid}/confirm-recipient", async (
+                Guid pickupId,
+                ClaimsPrincipal user,
+                IPickupService pickupService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await pickupService.ConfirmRecipientHandoverAsync(accountId, pickupId, cancellationToken);
+                return result.IsFailure ? MapPickupError(result.Error) : Results.Ok(result.Value);
+            });
+
         return v1;
     }
 
@@ -174,6 +204,7 @@ public static class PickupEndpoints
                 or "pickup.code_expired"
                 or "pickup.invalid_code"
                 or "pickup.invalid_code_hash"
+                or "pickup.already_confirmed"
                 or "pickup.concurrent_conflict" => StatusCodes.Status409Conflict,
             "pickup.code_locked" => StatusCodes.Status429TooManyRequests,
             _ => StatusCodes.Status400BadRequest

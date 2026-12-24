@@ -36,7 +36,9 @@ public sealed record PickupResponse(
     DateTimeOffset ScheduledStartUtc,
     DateTimeOffset ScheduledEndUtc,
     Guid? AssignedCollectorAccountId,
-    DateTimeOffset CreatedAtUtc);
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset? DonorConfirmedAtUtc = null,
+    DateTimeOffset? RecipientConfirmedAtUtc = null);
 
 public interface IPickupService
 {
@@ -76,6 +78,16 @@ public interface IPickupService
         Guid actorAccountId,
         Guid pickupId,
         VerifyPickupCodeRequest request,
+        CancellationToken cancellationToken);
+
+    Task<Result<PickupResponse>> ConfirmDonorHandoverAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        CancellationToken cancellationToken);
+
+    Task<Result<PickupResponse>> ConfirmRecipientHandoverAsync(
+        Guid actorAccountId,
+        Guid pickupId,
         CancellationToken cancellationToken);
 
     Task<Result<PickupResponse>> GetPickupByIdAsync(
@@ -491,6 +503,100 @@ public sealed class PickupService(
             cancellationToken);
     }
 
+    public Task<Result<PickupResponse>> ConfirmDonorHandoverAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        CancellationToken cancellationToken)
+    {
+        if (pickupId == Guid.Empty)
+        {
+            return Task.FromResult(Result.Failure<PickupResponse>(
+                new Error("pickup.invalid_identifiers", "PickupId is required.")));
+        }
+
+        return repository.ExecuteWithRowLockAsync<PickupResponse>(
+            pickupId,
+            async (pickup, ct) =>
+            {
+                if (donorGuard is not null)
+                {
+                    var access = await donorGuard.CheckDraftAccessAsync(pickup.DonorOrganizationId, actorAccountId, ct);
+                    if (access.Status != DonorOfferAccessStatus.Allowed)
+                    {
+                        return Result.Failure<(PickupResponse, PickupAuditRecord)>(
+                            new Error("pickup.forbidden", "Only active members of the donor organization can confirm donor handover."));
+                    }
+                }
+
+                var now = timeProvider.GetUtcNow();
+                var confirmResult = pickup.ConfirmHandoverByDonor(now);
+                if (confirmResult.IsFailure)
+                {
+                    return Result.Failure<(PickupResponse, PickupAuditRecord)>(confirmResult.Error);
+                }
+
+                var audit = PickupAuditRecord.Create(
+                    pickup.Id,
+                    pickup.ClaimId,
+                    actorAccountId,
+                    "DonorHandoverConfirmed",
+                    pickup.Status,
+                    pickup.Status,
+                    $"Donor member {actorAccountId:N} confirmed handover.",
+                    now);
+
+                return Result.Success((ToResponse(pickup), audit));
+            },
+            cancellationToken);
+    }
+
+    public Task<Result<PickupResponse>> ConfirmRecipientHandoverAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        CancellationToken cancellationToken)
+    {
+        if (pickupId == Guid.Empty)
+        {
+            return Task.FromResult(Result.Failure<PickupResponse>(
+                new Error("pickup.invalid_identifiers", "PickupId is required.")));
+        }
+
+        return repository.ExecuteWithRowLockAsync<PickupResponse>(
+            pickupId,
+            async (pickup, ct) =>
+            {
+                if (recipientGuard is not null)
+                {
+                    var access = await recipientGuard.CheckDiscoveryAccessAsync(pickup.RecipientOrganizationId, actorAccountId, ct);
+                    if (access.Status != RecipientDiscoveryAccessStatus.Allowed)
+                    {
+                        return Result.Failure<(PickupResponse, PickupAuditRecord)>(
+                            new Error("pickup.forbidden", "Only active members of the recipient organization can confirm recipient handover."));
+                    }
+                }
+
+                var now = timeProvider.GetUtcNow();
+                var confirmResult = pickup.ConfirmHandoverByRecipient(now);
+                if (confirmResult.IsFailure)
+                {
+                    return Result.Failure<(PickupResponse, PickupAuditRecord)>(confirmResult.Error);
+                }
+
+                var audit = PickupAuditRecord.Create(
+                    pickup.Id,
+                    pickup.ClaimId,
+                    actorAccountId,
+                    "RecipientHandoverConfirmed",
+                    pickup.Status,
+                    pickup.Status,
+                    $"Recipient member {actorAccountId:N} confirmed handover.",
+                    now);
+
+                return Result.Success((ToResponse(pickup), audit));
+            },
+            cancellationToken);
+    }
+
     public async Task<Result<PickupResponse>> GetPickupByIdAsync(
         Guid actorAccountId,
         Guid pickupId,
@@ -565,5 +671,7 @@ public sealed class PickupService(
             pickup.ScheduledStartUtc,
             pickup.ScheduledEndUtc,
             pickup.AssignedCollectorAccountId,
-            pickup.CreatedAtUtc);
+            pickup.CreatedAtUtc,
+            pickup.DonorConfirmedAtUtc,
+            pickup.RecipientConfirmedAtUtc);
 }
