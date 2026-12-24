@@ -320,4 +320,60 @@ public sealed class PickupCollection
         ConcurrencyVersion++;
         return Result.Success();
     }
+
+    public Result RecordCollectedQuantity(
+        decimal actualCollectedQuantity,
+        string? partialCollectionReason,
+        DateTimeOffset utcNow)
+    {
+        if (Status is PickupStatus.Completed or PickupStatus.Cancelled or PickupStatus.Expired)
+        {
+            return Result.Failure(new Error(
+                "pickup.invalid_transition",
+                $"Collected quantity cannot be recorded when pickup is in '{Status}' status."));
+        }
+
+        if (actualCollectedQuantity <= 0m || decimal.Round(actualCollectedQuantity, QuantityScale) != actualCollectedQuantity)
+        {
+            return Result.Failure(new Error(
+                "pickup.invalid_quantity",
+                "Actual collected quantity must be positive with at most 3 decimal places."));
+        }
+
+        if (actualCollectedQuantity > ExpectedQuantity)
+        {
+            return Result.Failure(new Error(
+                "pickup.over_collection",
+                $"Actual collected quantity ({actualCollectedQuantity}) cannot exceed expected quantity ({ExpectedQuantity})."));
+        }
+
+        if (actualCollectedQuantity < ExpectedQuantity)
+        {
+            if (string.IsNullOrWhiteSpace(partialCollectionReason))
+            {
+                return Result.Failure(new Error(
+                    "pickup.partial_reason_required",
+                    "A partial collection reason is required when collected quantity is less than expected quantity."));
+            }
+
+            var trimmed = partialCollectionReason.Trim();
+            if (trimmed.Length > MaxReasonLength)
+            {
+                return Result.Failure(new Error(
+                    "pickup.invalid_reason",
+                    $"Partial collection reason cannot exceed {MaxReasonLength} characters."));
+            }
+
+            PartialCollectionReason = trimmed;
+        }
+        else
+        {
+            PartialCollectionReason = null;
+        }
+
+        ActualCollectedQuantity = actualCollectedQuantity;
+        UpdatedAtUtc = utcNow;
+        ConcurrencyVersion++;
+        return Result.Success();
+    }
 }
