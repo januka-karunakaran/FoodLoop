@@ -11,6 +11,7 @@ public sealed class ModerationDbContext(DbContextOptions<ModerationDbContext> op
     public const string Schema = "moderation";
 
     public DbSet<IssueReport> IssueReports => Set<IssueReport>();
+    public DbSet<IssueEvidence> IssueEvidences => Set<IssueEvidence>();
     public DbSet<IssueAuditRecord> IssueAuditRecords => Set<IssueAuditRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -45,6 +46,17 @@ public sealed class ModerationDbContext(DbContextOptions<ModerationDbContext> op
             entity.Property(e => e.PreviousStatus).HasConversion<string>().HasMaxLength(32);
             entity.Property(e => e.NewStatus).HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.Property(e => e.Summary).HasMaxLength(IssueAuditRecord.MaxSummaryLength).IsRequired();
+            entity.HasIndex(e => e.IssueReportId);
+        });
+
+        modelBuilder.Entity<IssueEvidence>(entity =>
+        {
+            entity.ToTable("issue_evidences");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ObjectKey).HasMaxLength(IssueEvidence.MaxObjectKeyLength).IsRequired();
+            entity.Property(e => e.ContentType).HasMaxLength(IssueEvidence.MaxContentTypeLength).IsRequired();
+            entity.Property(e => e.Sha256Hex).HasMaxLength(64).IsRequired();
+            entity.Property(e => e.OriginalFileName).HasMaxLength(IssueEvidence.MaxFileNameLength).IsRequired();
             entity.HasIndex(e => e.IssueReportId);
         });
     }

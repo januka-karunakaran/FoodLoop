@@ -75,6 +75,64 @@ public static class ModerationEndpoints
                 return result.IsFailure ? MapModerationError(result.Error) : Results.Ok(result.Value);
             });
 
+        issues.MapPost("/{issueId:guid}/evidence", async (
+                Guid issueId,
+                IFormFile file,
+                ClaimsPrincipal user,
+                IIssueReportingService reportingService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var isAdmin = user.IsInRole("Administrator");
+                await using var stream = file.OpenReadStream();
+                var result = await reportingService.AttachEvidenceAsync(
+                    accountId,
+                    issueId,
+                    isAdmin,
+                    file.FileName,
+                    file.ContentType,
+                    stream,
+                    file.Length,
+                    cancellationToken);
+
+                return result.IsFailure
+                    ? MapModerationError(result.Error)
+                    : Results.Created($"/api/v1/issues/{issueId}/evidence/{result.Value.Id}", result.Value);
+            })
+            .DisableAntiforgery();
+
+        issues.MapGet("/{issueId:guid}/evidence/{evidenceId:guid}", async (
+                Guid issueId,
+                Guid evidenceId,
+                ClaimsPrincipal user,
+                HttpContext httpContext,
+                IIssueReportingService reportingService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var isAdmin = user.IsInRole("Administrator");
+                var result = await reportingService.GetEvidenceContentAsync(accountId, issueId, evidenceId, isAdmin, cancellationToken);
+                if (result.IsFailure)
+                {
+                    return MapModerationError(result.Error);
+                }
+
+                httpContext.Response.Headers.XContentTypeOptions = "nosniff";
+                return Results.File(
+                    result.Value.ObjectContent.Content,
+                    result.Value.ObjectContent.ContentType,
+                    fileDownloadName: result.Value.OriginalFileName,
+                    enableRangeProcessing: false);
+            });
+
         return v1;
     }
 
@@ -90,7 +148,7 @@ public static class ModerationEndpoints
     {
         var statusCode = error.Code switch
         {
-            "pickup.not_found" or "offers.not_found" or "moderation.not_found" => StatusCodes.Status404NotFound,
+            "pickup.not_found" or "offers.not_found" or "moderation.not_found" or "moderation.evidence_not_found" => StatusCodes.Status404NotFound,
             "moderation.forbidden" or "moderation.offer_not_visible" => StatusCodes.Status403Forbidden,
             "moderation.invalid_transition" or "moderation.duplicate_open_report" => StatusCodes.Status409Conflict,
             "moderation.rate_limit_exceeded" => StatusCodes.Status429TooManyRequests,

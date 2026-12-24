@@ -13,6 +13,18 @@ public sealed record ReportOfferIssueRequest(
     IssueType IssueType,
     string Description);
 
+public sealed record IssueEvidenceResponse(
+    Guid Id,
+    Guid IssueReportId,
+    string ContentType,
+    long SizeBytes,
+    string OriginalFileName,
+    DateTimeOffset UploadedAtUtc);
+
+public sealed record IssueEvidenceDownload(
+    StoredObjectContent ObjectContent,
+    string OriginalFileName);
+
 public sealed record IssueReportResponse(
     Guid Id,
     Guid ReporterAccountId,
@@ -49,6 +61,23 @@ public interface IIssueReportingService
         Guid issueId,
         bool isAdministrator,
         CancellationToken cancellationToken);
+
+    Task<Result<IssueEvidenceResponse>> AttachEvidenceAsync(
+        Guid actorAccountId,
+        Guid issueId,
+        bool isAdministrator,
+        string fileName,
+        string contentType,
+        Stream content,
+        long sizeBytes,
+        CancellationToken cancellationToken);
+
+    Task<Result<IssueEvidenceDownload>> GetEvidenceContentAsync(
+        Guid actorAccountId,
+        Guid issueId,
+        Guid evidenceId,
+        bool isAdministrator,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -60,7 +89,8 @@ public sealed class IssueReportingService(
     IPickupIssueContextReader? pickupReader = null,
     IDonorOrganizationGuard? donorGuard = null,
     IRecipientOrganizationGuard? recipientGuard = null,
-    IOfferIssueContextReader? offerReader = null) : IIssueReportingService
+    IOfferIssueContextReader? offerReader = null,
+    IPrivateObjectStorage? objectStorage = null) : IIssueReportingService
 {
     public const int MaxReportsPerWindow = 5;
     public const int RateLimitWindowMinutes = 15;
@@ -247,6 +277,154 @@ public sealed class IssueReportingService(
         }
 
         return Result.Success(ToResponse(issue));
+    }
+
+    public async Task<Result<IssueEvidenceResponse>> AttachEvidenceAsync(
+        Guid actorAccountId,
+        Guid issueId,
+        bool isAdministrator,
+        string fileName,
+        string contentType,
+        Stream content,
+        long sizeBytes,
+        CancellationToken cancellationToken)
+    {
+        if (issueId == Guid.Empty || actorAccountId == Guid.Empty)
+        {
+            return Result.Failure<IssueEvidenceResponse>(
+                new Error("moderation.invalid_identifiers", "IssueId and ActorAccountId are required."));
+        }
+
+        if (objectStorage is null)
+        {
+            return Result.Failure<IssueEvidenceResponse>(
+                new Error("moderation.storage_unavailable", "Private object storage is not configured."));
+        }
+
+        var issue = await repository.FindByIdAsync(issueId, cancellationToken);
+        if (issue is null)
+        {
+            return Result.Failure<IssueEvidenceResponse>(
+                new Error("moderation.not_found", "Issue report was not found."));
+        }
+
+        if (!isAdministrator && issue.ReporterAccountId != actorAccountId)
+        {
+            return Result.Failure<IssueEvidenceResponse>(
+                new Error("moderation.forbidden", "Only the issue reporter or an administrator can attach investigation evidence."));
+        }
+
+        if (issue.Status is IssueStatus.Resolved or IssueStatus.Dismissed)
+        {
+            return Result.Failure<IssueEvidenceResponse>(
+                new Error("moderation.invalid_transition", "Evidence cannot be attached to a closed issue report."));
+        }
+
+        if (sizeBytes <= 0 || sizeBytes > IssueEvidence.MaxFileSizeBytes)
+        {
+            return Result.Failure<IssueEvidenceResponse>(
+                new Error("moderation.invalid_evidence_file", $"Evidence file must be between 1 byte and {IssueEvidence.MaxFileSizeBytes} bytes."));
+        }
+
+        if (string.IsNullOrWhiteSpace(contentType) || !IssueEvidence.AllowedExtensions.TryGetValue(contentType.Trim(), out var extension))
+        {
+            return Result.Failure<IssueEvidenceResponse>(
+                new Error("moderation.invalid_evidence_file", "Unsupported evidence file content type. Allowed: PDF, JPEG, PNG, WebP."));
+        }
+
+        using var buffer = new MemoryStream();
+        await content.CopyToAsync(buffer, cancellationToken);
+        var bytes = buffer.ToArray();
+        if (bytes.Length <= 0 || bytes.Length > IssueEvidence.MaxFileSizeBytes || !IssueEvidence.HasValidMagicBytes(contentType.Trim(), bytes))
+        {
+            return Result.Failure<IssueEvidenceResponse>(
+                new Error("moderation.invalid_evidence_file", "Evidence file signature does not match its declared content type."));
+        }
+
+        var evidenceId = Guid.NewGuid();
+        var objectKey = $"moderation/issues/{issueId:N}/{evidenceId:N}{extension}";
+        buffer.Position = 0;
+        var descriptor = await objectStorage.PutPrivateObjectAsync(objectKey, buffer, contentType.Trim(), cancellationToken);
+
+        var now = timeProvider.GetUtcNow();
+        var evidence = IssueEvidence.Create(
+            evidenceId,
+            issue.Id,
+            actorAccountId,
+            descriptor.ObjectKey,
+            descriptor.ContentType,
+            descriptor.SizeBytes,
+            descriptor.Sha256Hex,
+            fileName,
+            now);
+
+        var audit = IssueAuditRecord.Create(
+            issue.Id,
+            actorAccountId,
+            "IssueEvidenceAttached",
+            issue.Status,
+            issue.Status,
+            $"Attached private evidence '{evidence.OriginalFileName}' ({evidence.SizeBytes} bytes).",
+            now);
+
+        await repository.AddEvidenceAsync(evidence, audit, cancellationToken);
+
+        return Result.Success(new IssueEvidenceResponse(
+            evidence.Id,
+            evidence.IssueReportId,
+            evidence.ContentType,
+            evidence.SizeBytes,
+            evidence.OriginalFileName,
+            evidence.UploadedAtUtc));
+    }
+
+    public async Task<Result<IssueEvidenceDownload>> GetEvidenceContentAsync(
+        Guid actorAccountId,
+        Guid issueId,
+        Guid evidenceId,
+        bool isAdministrator,
+        CancellationToken cancellationToken)
+    {
+        if (issueId == Guid.Empty || evidenceId == Guid.Empty)
+        {
+            return Result.Failure<IssueEvidenceDownload>(
+                new Error("moderation.invalid_identifiers", "IssueId and EvidenceId are required."));
+        }
+
+        if (objectStorage is null)
+        {
+            return Result.Failure<IssueEvidenceDownload>(
+                new Error("moderation.storage_unavailable", "Private object storage is not configured."));
+        }
+
+        var issue = await repository.FindByIdAsync(issueId, cancellationToken);
+        if (issue is null)
+        {
+            return Result.Failure<IssueEvidenceDownload>(
+                new Error("moderation.not_found", "Issue report was not found."));
+        }
+
+        if (!isAdministrator && issue.ReporterAccountId != actorAccountId)
+        {
+            return Result.Failure<IssueEvidenceDownload>(
+                new Error("moderation.forbidden", "Only the issue reporter or an administrator can retrieve private investigation evidence."));
+        }
+
+        var evidence = await repository.FindEvidenceByIdAsync(issueId, evidenceId, cancellationToken);
+        if (evidence is null)
+        {
+            return Result.Failure<IssueEvidenceDownload>(
+                new Error("moderation.evidence_not_found", "Issue evidence was not found."));
+        }
+
+        var stored = await objectStorage.GetPrivateObjectAsync(evidence.ObjectKey, cancellationToken);
+        if (stored is null)
+        {
+            return Result.Failure<IssueEvidenceDownload>(
+                new Error("moderation.evidence_not_found", "Issue evidence object was not found in storage."));
+        }
+
+        return Result.Success(new IssueEvidenceDownload(stored, evidence.OriginalFileName));
     }
 
     private async Task<(bool Allowed, Guid? ReporterOrgId, Guid? TargetOrgId)> ResolveHandoverReporterAsync(
