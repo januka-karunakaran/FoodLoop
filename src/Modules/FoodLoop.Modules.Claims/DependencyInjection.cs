@@ -45,6 +45,7 @@ public static class DependencyInjection
         services.AddScoped<IClaimQueryService, ClaimQueryService>();
         services.AddScoped<IClaimDecisionService, ClaimDecisionService>();
         services.AddScoped<IReservationExpiryService, ReservationExpiryService>();
+        services.AddScoped<FoodLoop.SharedKernel.Contracts.IOfferUncollectedReservationPolicy, OfferUncollectedReservationPolicy>();
 
         return services;
     }

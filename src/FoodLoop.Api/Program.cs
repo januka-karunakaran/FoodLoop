@@ -225,6 +225,10 @@ if (app.Services.GetService<IRecurringJobManager>() is { } recurringJobs)
         "claims-expire-reservations",
         service => service.ProcessExpiredReservationsAsync(CancellationToken.None),
         Cron.Minutely());
+    recurringJobs.AddOrUpdate<FoodLoop.Modules.Offers.Application.IOfferExpiryService>(
+        "offers-expire-offers",
+        service => service.ProcessExpiredOffersAsync(CancellationToken.None),
+        Cron.Minutely());
 }
 
 if (app.Environment.IsDevelopment())
