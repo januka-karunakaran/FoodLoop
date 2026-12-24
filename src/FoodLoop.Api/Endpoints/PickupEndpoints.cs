@@ -115,6 +115,38 @@ public static class PickupEndpoints
                 return result.IsFailure ? MapPickupError(result.Error) : Results.Ok(result.Value);
             });
 
+        pickups.MapPost("/{pickupId:guid}/code", async (
+                Guid pickupId,
+                ClaimsPrincipal user,
+                IPickupService pickupService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await pickupService.IssuePickupCodeAsync(accountId, pickupId, cancellationToken);
+                return result.IsFailure ? MapPickupError(result.Error) : Results.Ok(result.Value);
+            });
+
+        pickups.MapPost("/{pickupId:guid}/verify-code", async (
+                Guid pickupId,
+                VerifyPickupCodeRequest request,
+                ClaimsPrincipal user,
+                IPickupService pickupService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await pickupService.VerifyPickupCodeAsync(accountId, pickupId, request, cancellationToken);
+                return result.IsFailure ? MapPickupError(result.Error) : Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<VerifyPickupCodeRequest>>();
+
         return v1;
     }
 
@@ -138,7 +170,12 @@ public static class PickupEndpoints
                 or "pickup.invalid_window"
                 or "pickup.reschedule_not_allowed"
                 or "pickup.invalid_transition"
+                or "pickup.code_not_issued"
+                or "pickup.code_expired"
+                or "pickup.invalid_code"
+                or "pickup.invalid_code_hash"
                 or "pickup.concurrent_conflict" => StatusCodes.Status409Conflict,
+            "pickup.code_locked" => StatusCodes.Status429TooManyRequests,
             _ => StatusCodes.Status400BadRequest
         };
 
@@ -173,5 +210,13 @@ public sealed class AssignCollectorRequestValidator : AbstractValidator<AssignCo
     public AssignCollectorRequestValidator()
     {
         RuleFor(x => x.CollectorAccountId).NotEmpty();
+    }
+}
+
+public sealed class VerifyPickupCodeRequestValidator : AbstractValidator<VerifyPickupCodeRequest>
+{
+    public VerifyPickupCodeRequestValidator()
+    {
+        RuleFor(x => x.Code).NotEmpty().MaximumLength(32);
     }
 }

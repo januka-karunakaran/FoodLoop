@@ -11,6 +11,9 @@ public sealed class PickupCollection
     public const int MaxUnitCodeLength = 64;
     public const int MaxReasonLength = 500;
     public const int MaxCodeHashLength = 128;
+    public const int MaxCodeAttempts = 5;
+    public const int CodeLockoutMinutes = 15;
+    public const int DefaultCodeTtlMinutes = 120;
 
     public Guid Id { get; private set; }
     public Guid ClaimId { get; private set; }
@@ -126,6 +129,80 @@ public sealed class PickupCollection
         AssignedCollectorAccountId = collectorAccountId;
         AssignedAtUtc = utcNow;
         Status = PickupStatus.CollectorAssigned;
+        UpdatedAtUtc = utcNow;
+        ConcurrencyVersion++;
+        return Result.Success();
+    }
+
+    public Result IssuePickupCode(string codeHash, DateTimeOffset expiresAtUtc, DateTimeOffset utcNow)
+    {
+        if (string.IsNullOrWhiteSpace(codeHash))
+        {
+            return Result.Failure(new Error("pickup.invalid_code_hash", "Code hash is required."));
+        }
+
+        if (Status is PickupStatus.Completed or PickupStatus.Cancelled or PickupStatus.Expired)
+        {
+            return Result.Failure(new Error(
+                "pickup.invalid_transition",
+                $"Cannot issue pickup code when pickup is in '{Status}' status."));
+        }
+
+        if (expiresAtUtc <= utcNow)
+        {
+            return Result.Failure(new Error("pickup.invalid_window", "Pickup code expiry must be in the future."));
+        }
+
+        PickupCodeHash = codeHash;
+        PickupCodeExpiresAtUtc = expiresAtUtc;
+        CodeFailedAttempts = 0;
+        CodeLockedUntilUtc = null;
+        UpdatedAtUtc = utcNow;
+        ConcurrencyVersion++;
+        return Result.Success();
+    }
+
+    public Result VerifyPickupCodeHash(string presentedCodeHash, Func<string, string, bool> fixedTimeEquals, DateTimeOffset utcNow)
+    {
+        if (string.IsNullOrWhiteSpace(PickupCodeHash))
+        {
+            return Result.Failure(new Error("pickup.code_not_issued", "No active pickup code is available."));
+        }
+
+        if (CodeLockedUntilUtc.HasValue && CodeLockedUntilUtc.Value > utcNow)
+        {
+            return Result.Failure(new Error(
+                "pickup.code_locked",
+                "Too many failed pickup code attempts. Try again later."));
+        }
+
+        if (!PickupCodeExpiresAtUtc.HasValue || utcNow >= PickupCodeExpiresAtUtc.Value)
+        {
+            return Result.Failure(new Error("pickup.code_expired", "Pickup code has expired."));
+        }
+
+        if (string.IsNullOrWhiteSpace(presentedCodeHash) || !fixedTimeEquals(PickupCodeHash, presentedCodeHash))
+        {
+            CodeFailedAttempts++;
+            UpdatedAtUtc = utcNow;
+            ConcurrencyVersion++;
+
+            if (CodeFailedAttempts >= MaxCodeAttempts)
+            {
+                CodeLockedUntilUtc = utcNow.AddMinutes(CodeLockoutMinutes);
+                return Result.Failure(new Error(
+                    "pickup.code_locked",
+                    "Too many failed pickup code attempts. Pickup code verification is temporarily locked."));
+            }
+
+            return Result.Failure(new Error("pickup.invalid_code", "Invalid pickup code."));
+        }
+
+        // One-time consumption: clear hash after successful verification
+        PickupCodeHash = null;
+        PickupCodeExpiresAtUtc = null;
+        CodeFailedAttempts = 0;
+        CodeLockedUntilUtc = null;
         UpdatedAtUtc = utcNow;
         ConcurrencyVersion++;
         return Result.Success();

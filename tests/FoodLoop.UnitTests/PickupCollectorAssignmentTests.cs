@@ -33,6 +33,15 @@ public sealed class PickupCollectorAssignmentTests
             var outcome = await action(pickup, cancellationToken);
             return outcome.IsFailure ? Result.Failure<T>(outcome.Error) : Result.Success(outcome.Value.Value);
         }
+
+        public async Task<Result<T>> ExecuteWithRowLockCommitAuditAsync<T>(
+            Guid pickupId,
+            Func<PickupCollection, CancellationToken, Task<(Result<T> Outcome, PickupAuditRecord? Audit)>> action,
+            CancellationToken cancellationToken)
+        {
+            var (outcome, _) = await action(pickup, cancellationToken);
+            return outcome;
+        }
     }
 
     private sealed class MembershipGuard(Guid orgId, HashSet<Guid> activeMembers) : IRecipientOrganizationGuard

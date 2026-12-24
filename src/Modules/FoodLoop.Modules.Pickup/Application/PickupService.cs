@@ -16,6 +16,13 @@ public sealed record ReschedulePickupWindowRequest(
 
 public sealed record AssignCollectorRequest(Guid CollectorAccountId);
 
+public sealed record IssuePickupCodeResponse(
+    Guid PickupId,
+    string Code,
+    DateTimeOffset ExpiresAtUtc);
+
+public sealed record VerifyPickupCodeRequest(string Code);
+
 public sealed record PickupResponse(
     Guid Id,
     Guid ClaimId,
@@ -58,6 +65,17 @@ public interface IPickupService
     Task<Result<PickupResponse>> MarkArrivedAsync(
         Guid actorAccountId,
         Guid pickupId,
+        CancellationToken cancellationToken);
+
+    Task<Result<IssuePickupCodeResponse>> IssuePickupCodeAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        CancellationToken cancellationToken);
+
+    Task<Result<PickupResponse>> VerifyPickupCodeAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        VerifyPickupCodeRequest request,
         CancellationToken cancellationToken);
 
     Task<Result<PickupResponse>> GetPickupByIdAsync(
@@ -353,6 +371,122 @@ public sealed class PickupService(
                     now);
 
                 return Result.Success((ToResponse(pickup), audit));
+            },
+            cancellationToken);
+    }
+
+    public Task<Result<IssuePickupCodeResponse>> IssuePickupCodeAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        CancellationToken cancellationToken)
+    {
+        if (pickupId == Guid.Empty)
+        {
+            return Task.FromResult(Result.Failure<IssuePickupCodeResponse>(
+                new Error("pickup.invalid_identifiers", "PickupId is required.")));
+        }
+
+        return repository.ExecuteWithRowLockAsync<IssuePickupCodeResponse>(
+            pickupId,
+            async (pickup, ct) =>
+            {
+                if (recipientGuard is not null)
+                {
+                    var access = await recipientGuard.CheckDiscoveryAccessAsync(pickup.RecipientOrganizationId, actorAccountId, ct);
+                    if (access.Status != RecipientDiscoveryAccessStatus.Allowed)
+                    {
+                        return Result.Failure<(IssuePickupCodeResponse, PickupAuditRecord)>(
+                            new Error("pickup.forbidden", "Only active members of the recipient organization can issue a pickup code."));
+                    }
+                }
+
+                var now = timeProvider.GetUtcNow();
+                var defaultExpiry = now.AddMinutes(PickupCollection.DefaultCodeTtlMinutes);
+                var expiresAt = pickup.ScheduledEndUtc > now && pickup.ScheduledEndUtc < defaultExpiry
+                    ? pickup.ScheduledEndUtc
+                    : defaultExpiry;
+
+                var code = PickupCodeGenerator.GenerateCode();
+                var hash = PickupCodeGenerator.HashCode(pickup.Id, code);
+                var issueResult = pickup.IssuePickupCode(hash, expiresAt, now);
+                if (issueResult.IsFailure)
+                {
+                    return Result.Failure<(IssuePickupCodeResponse, PickupAuditRecord)>(issueResult.Error);
+                }
+
+                var audit = PickupAuditRecord.Create(
+                    pickup.Id,
+                    pickup.ClaimId,
+                    actorAccountId,
+                    "PickupCodeIssued",
+                    pickup.Status,
+                    pickup.Status,
+                    $"Issued pickup verification code expiring at {expiresAt:O}.",
+                    now);
+
+                return Result.Success((new IssuePickupCodeResponse(pickup.Id, code, expiresAt), audit));
+            },
+            cancellationToken);
+    }
+
+    public Task<Result<PickupResponse>> VerifyPickupCodeAsync(
+        Guid actorAccountId,
+        Guid pickupId,
+        VerifyPickupCodeRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (pickupId == Guid.Empty || string.IsNullOrWhiteSpace(request.Code))
+        {
+            return Task.FromResult(Result.Failure<PickupResponse>(
+                new Error("pickup.invalid_identifiers", "PickupId and verification code are required.")));
+        }
+
+        return repository.ExecuteWithRowLockCommitAuditAsync<PickupResponse>(
+            pickupId,
+            async (pickup, ct) =>
+            {
+                if (donorGuard is not null)
+                {
+                    var access = await donorGuard.CheckDraftAccessAsync(pickup.DonorOrganizationId, actorAccountId, ct);
+                    if (access.Status != DonorOfferAccessStatus.Allowed)
+                    {
+                        return (Result.Failure<PickupResponse>(
+                            new Error("pickup.forbidden", "Only active members of the donor organization can verify a pickup code.")),
+                            null);
+                    }
+                }
+
+                var now = timeProvider.GetUtcNow();
+                var presentedHash = PickupCodeGenerator.HashCode(pickup.Id, request.Code.Trim());
+                var verifyResult = pickup.VerifyPickupCodeHash(presentedHash, PickupCodeGenerator.FixedTimeEquals, now);
+                if (verifyResult.IsFailure)
+                {
+                    var failedAudit = PickupAuditRecord.Create(
+                        pickup.Id,
+                        pickup.ClaimId,
+                        actorAccountId,
+                        "PickupCodeVerificationFailed",
+                        pickup.Status,
+                        pickup.Status,
+                        $"Pickup code verification failed ({verifyResult.Error.Code}).",
+                        now);
+
+                    return (Result.Failure<PickupResponse>(verifyResult.Error), failedAudit);
+                }
+
+                var audit = PickupAuditRecord.Create(
+                    pickup.Id,
+                    pickup.ClaimId,
+                    actorAccountId,
+                    "PickupCodeVerified",
+                    pickup.Status,
+                    pickup.Status,
+                    "Pickup verification code verified and consumed.",
+                    now);
+
+                return (Result.Success(ToResponse(pickup)), audit);
             },
             cancellationToken);
     }

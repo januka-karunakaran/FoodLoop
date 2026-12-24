@@ -43,6 +43,20 @@ public sealed class PickupStateMachineTests
             var outcome = await action(Stored, cancellationToken);
             return outcome.IsFailure ? Result.Failure<T>(outcome.Error) : Result.Success(outcome.Value.Value);
         }
+
+        public async Task<Result<T>> ExecuteWithRowLockCommitAuditAsync<T>(
+            Guid pickupId,
+            Func<PickupCollection, CancellationToken, Task<(Result<T> Outcome, PickupAuditRecord? Audit)>> action,
+            CancellationToken cancellationToken)
+        {
+            if (Stored is null || Stored.Id != pickupId)
+            {
+                return Result.Failure<T>(new Error("pickup.not_found", "Pickup was not found."));
+            }
+
+            var (outcome, _) = await action(Stored, cancellationToken);
+            return outcome;
+        }
     }
 
     [Fact]
