@@ -7,20 +7,39 @@ using FoodLoop.Modules.Pickup.Application;
 using FoodLoop.Modules.Pickup.Domain;
 using FoodLoop.Modules.Pickup.Persistence;
 using FoodLoop.Modules.Safety.Persistence;
+using FoodLoop.SharedKernel.Contracts;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace FoodLoop.IntegrationTests;
 
 [Collection(IntegrationTestCollection.Name)]
 public sealed class PickupPersistenceAndClaimLinkageIntegrationTests(PostgresContainerFixture fixture)
 {
+    private sealed class AllowRecipientGuard : IRecipientOrganizationGuard
+    {
+        public Task<RecipientDiscoveryAccessResult> CheckDiscoveryAccessAsync(
+            Guid recipientOrganizationId,
+            Guid actorAccountId,
+            CancellationToken cancellationToken)
+            => Task.FromResult(new RecipientDiscoveryAccessResult(RecipientDiscoveryAccessStatus.Allowed));
+    }
+
     [Fact]
     public async Task PickupPersistence_EnforcesAcceptedClaimLinkage_UniqueClaimId_AndAppendOnlyAudit()
     {
         await using var factory = new FoodLoopApiFactory(fixture)
-            .WithWebHostBuilder(builder => builder.UseEnvironment("Development"));
+            .WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Development");
+                builder.ConfigureServices(services =>
+                {
+                    services.RemoveAll<IRecipientOrganizationGuard>();
+                    services.AddScoped<IRecipientOrganizationGuard, AllowRecipientGuard>();
+                });
+            });
 
         using (var scope = factory.Services.CreateScope())
         {

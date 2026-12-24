@@ -1,0 +1,122 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using FluentValidation;
+using FoodLoop.Api.Conventions;
+using FoodLoop.Modules.Pickup.Application;
+using FoodLoop.SharedKernel;
+
+namespace FoodLoop.Api.Endpoints;
+
+/// <summary>
+/// Maps Pickup module endpoints onto the versioned API route group.
+/// </summary>
+public static class PickupEndpoints
+{
+    public static RouteGroupBuilder MapPickupEndpoints(this RouteGroupBuilder v1)
+    {
+        var pickups = v1.MapGroup("/pickups")
+            .RequireAuthorization();
+
+        pickups.MapPost("/", async (
+                InitializePickupRequest request,
+                ClaimsPrincipal user,
+                IPickupService pickupService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await pickupService.InitializePickupAsync(accountId, request, cancellationToken);
+                return result.IsFailure
+                    ? MapPickupError(result.Error)
+                    : Results.Created($"/api/v1/pickups/{result.Value.Id}", result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<InitializePickupRequest>>();
+
+        pickups.MapGet("/{pickupId:guid}", async (
+                Guid pickupId,
+                ClaimsPrincipal user,
+                IPickupService pickupService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var isAdmin = user.IsInRole("Administrator");
+                var result = await pickupService.GetPickupByIdAsync(accountId, pickupId, isAdmin, cancellationToken);
+                return result.IsFailure ? MapPickupError(result.Error) : Results.Ok(result.Value);
+            });
+
+        pickups.MapPut("/{pickupId:guid}/window", async (
+                Guid pickupId,
+                ReschedulePickupWindowRequest request,
+                ClaimsPrincipal user,
+                IPickupService pickupService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await pickupService.ReschedulePickupWindowAsync(accountId, pickupId, request, cancellationToken);
+                return result.IsFailure ? MapPickupError(result.Error) : Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<ReschedulePickupWindowRequest>>();
+
+        return v1;
+    }
+
+    private static bool TryGetAccountId(ClaimsPrincipal user, out Guid accountId)
+    {
+        var raw = user.FindFirst(JwtRegisteredClaimNames.Sub)?.Value
+            ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        return Guid.TryParse(raw, out accountId) && accountId != Guid.Empty;
+    }
+
+    private static IResult MapPickupError(Error error)
+    {
+        var statusCode = error.Code switch
+        {
+            "claims.not_found" or "pickup.not_found" => StatusCodes.Status404NotFound,
+            "pickup.forbidden" => StatusCodes.Status403Forbidden,
+            "pickup.claim_not_accepted"
+                or "pickup.claim_expired"
+                or "pickup.already_exists"
+                or "pickup.invalid_window"
+                or "pickup.reschedule_not_allowed"
+                or "pickup.invalid_transition"
+                or "pickup.concurrent_conflict" => StatusCodes.Status409Conflict,
+            _ => StatusCodes.Status400BadRequest
+        };
+
+        return Results.Problem(
+            title: error.Message,
+            statusCode: statusCode,
+            type: $"https://httpstatuses.io/{statusCode}",
+            extensions: new Dictionary<string, object?> { ["code"] = error.Code });
+    }
+}
+
+public sealed class InitializePickupRequestValidator : AbstractValidator<InitializePickupRequest>
+{
+    public InitializePickupRequestValidator()
+    {
+        RuleFor(x => x.ClaimId).NotEmpty();
+    }
+}
+
+public sealed class ReschedulePickupWindowRequestValidator : AbstractValidator<ReschedulePickupWindowRequest>
+{
+    public ReschedulePickupWindowRequestValidator()
+    {
+        RuleFor(x => x.ScheduledEndUtc)
+            .GreaterThan(x => x.ScheduledStartUtc)
+            .WithMessage("ScheduledEndUtc must be after ScheduledStartUtc.");
+    }
+}
