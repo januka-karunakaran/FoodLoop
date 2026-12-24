@@ -250,6 +250,13 @@ public sealed class Claim
 
     public Result Cancel(InventoryReservation reservation, bool byDonor, string reason, Guid actorAccountId, DateTimeOffset utcNow)
     {
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > MaxCancellationReasonLength)
+        {
+            return Result.Failure(new Error(
+                "claims.invalid_reason",
+                $"Cancellation reason is required and must not exceed {MaxCancellationReasonLength} characters."));
+        }
+
         var target = byDonor ? ClaimStatus.CancelledByDonor : ClaimStatus.CancelledByRecipient;
         var check = ClaimLifecycleStateMachine.EnsureCanTransition(Status, target);
         if (check.IsFailure)
