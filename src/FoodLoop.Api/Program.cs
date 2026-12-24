@@ -6,6 +6,7 @@ using FoodLoop.Api.Conventions;
 using FoodLoop.Api.Endpoints;
 using FoodLoop.Api.Health;
 using FoodLoop.Api.Options;
+using FoodLoop.Api.Services;
 using FoodLoop.Infrastructure;
 using FoodLoop.Infrastructure.BackgroundJobs;
 using FoodLoop.Modules.Claims;
@@ -168,6 +169,7 @@ builder.Services.AddApiVersioning(options =>
 
 builder.Services.AddHealthChecks()
     .AddCheck<PostgresReadinessHealthCheck>("postgres", tags: ["ready"]);
+builder.Services.AddScoped<IInventoryReconciliationService, InventoryReconciliationService>();
 builder.Services.AddFoodLoopHangfire(builder.Configuration, databaseOptions.ConnectionString);
 
 var rateLimitOptions = builder.Configuration
@@ -265,6 +267,15 @@ v1.MapOffersEndpoints();
 v1.MapSafetyEndpoints();
 v1.MapDiscoveryEndpoints();
 v1.MapClaimsEndpoints();
+
+v1.MapGet("/admin/inventory/reconciliation", async (
+        IInventoryReconciliationService reconciliationService,
+        CancellationToken cancellationToken) =>
+    {
+        var report = await reconciliationService.DiagnoseAsync(cancellationToken);
+        return Results.Ok(report);
+    })
+    .RequireAuthorization(new AuthorizeAttribute { Roles = "Administrator" });
 
 v1.MapGet("/system/info", () => Results.Ok(Result.Success(new
 {
