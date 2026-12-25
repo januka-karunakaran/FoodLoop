@@ -39,6 +39,7 @@ public static class DependencyInjection
         services.AddScoped<IPickupRepository, PickupRepository>();
         services.AddScoped<IPickupService, PickupService>();
         services.AddScoped<FoodLoop.SharedKernel.Contracts.IPickupIssueContextReader, PickupIssueContextReader>();
+        services.AddScoped<FoodLoop.SharedKernel.Contracts.IPickupReminderSource, PickupReminderSource>();
 
         return services;
     }

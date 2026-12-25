@@ -35,6 +35,9 @@ public sealed class NotificationsOutboxTransactionalTests
 
         public Task<int> MarkAllAsReadAsync(Guid recipientAccountId, DateTimeOffset utcNow, CancellationToken cancellationToken)
             => Task.FromResult(0);
+
+        public Task<bool> ExistsOutboxByDeduplicationKeyAsync(string deduplicationKey, CancellationToken cancellationToken)
+            => Task.FromResult(CommittedOutbox.Any(o => o.DeduplicationKey == deduplicationKey));
     }
 
     [Fact]

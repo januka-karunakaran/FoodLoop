@@ -32,6 +32,10 @@ public interface INotificationRepository
         Guid recipientAccountId,
         DateTimeOffset utcNow,
         CancellationToken cancellationToken);
+
+    Task<bool> ExistsOutboxByDeduplicationKeyAsync(
+        string deduplicationKey,
+        CancellationToken cancellationToken);
 }
 
 public sealed class NotificationRepository(NotificationsDbContext dbContext) : INotificationRepository
@@ -117,6 +121,13 @@ public sealed class NotificationRepository(NotificationsDbContext dbContext) : I
                 .SetProperty(m => m.IsRead, true)
                 .SetProperty(m => m.ReadAtUtc, utcNow),
                 cancellationToken);
+
+    public Task<bool> ExistsOutboxByDeduplicationKeyAsync(
+        string deduplicationKey,
+        CancellationToken cancellationToken)
+        => dbContext.NotificationOutboxEvents
+            .AsNoTracking()
+            .AnyAsync(o => o.DeduplicationKey == deduplicationKey, cancellationToken);
 }
 
 /// <summary>
