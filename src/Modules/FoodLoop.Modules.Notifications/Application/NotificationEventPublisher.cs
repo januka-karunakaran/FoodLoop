@@ -4,6 +4,8 @@ using FoodLoop.Modules.Notifications.Persistence;
 using FoodLoop.SharedKernel;
 using FoodLoop.SharedKernel.Contracts;
 
+using Microsoft.EntityFrameworkCore;
+
 namespace FoodLoop.Modules.Notifications.Application;
 
 public interface INotificationRepository
@@ -11,6 +13,24 @@ public interface INotificationRepository
     Task AddWithOutboxTransactionAsync(
         IReadOnlyList<NotificationMessage> messages,
         NotificationOutboxEvent outboxEvent,
+        CancellationToken cancellationToken);
+
+    Task<(IReadOnlyList<NotificationMessage> Items, int TotalCount, int UnreadCount)> GetPagedForRecipientAsync(
+        Guid recipientAccountId,
+        bool? unreadOnly,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken);
+
+    Task<Result<NotificationMessage>> MarkAsReadAsync(
+        Guid recipientAccountId,
+        Guid notificationId,
+        DateTimeOffset utcNow,
+        CancellationToken cancellationToken);
+
+    Task<int> MarkAllAsReadAsync(
+        Guid recipientAccountId,
+        DateTimeOffset utcNow,
         CancellationToken cancellationToken);
 }
 
@@ -36,6 +56,67 @@ public sealed class NotificationRepository(NotificationsDbContext dbContext) : I
             throw;
         }
     }
+
+    public async Task<(IReadOnlyList<NotificationMessage> Items, int TotalCount, int UnreadCount)> GetPagedForRecipientAsync(
+        Guid recipientAccountId,
+        bool? unreadOnly,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var baseQuery = dbContext.NotificationMessages
+            .AsNoTracking()
+            .Where(m => m.RecipientAccountId == recipientAccountId);
+
+        var unreadCount = await baseQuery.CountAsync(m => !m.IsRead, cancellationToken);
+        var filtered = unreadOnly == true ? baseQuery.Where(m => !m.IsRead) : baseQuery;
+        var totalCount = await filtered.CountAsync(cancellationToken);
+
+        var items = await filtered
+            .OrderByDescending(m => m.CreatedAtUtc)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        return (items, totalCount, unreadCount);
+    }
+
+    public async Task<Result<NotificationMessage>> MarkAsReadAsync(
+        Guid recipientAccountId,
+        Guid notificationId,
+        DateTimeOffset utcNow,
+        CancellationToken cancellationToken)
+    {
+        var message = await dbContext.NotificationMessages
+            .FirstOrDefaultAsync(m => m.Id == notificationId, cancellationToken);
+
+        if (message is null)
+        {
+            return Result.Failure<NotificationMessage>(
+                new Error("notifications.not_found", "Notification was not found."));
+        }
+
+        if (message.RecipientAccountId != recipientAccountId)
+        {
+            return Result.Failure<NotificationMessage>(
+                new Error("notifications.forbidden", "You do not have permission to modify this notification."));
+        }
+
+        message.MarkAsRead(utcNow);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return Result.Success(message);
+    }
+
+    public Task<int> MarkAllAsReadAsync(
+        Guid recipientAccountId,
+        DateTimeOffset utcNow,
+        CancellationToken cancellationToken)
+        => dbContext.NotificationMessages
+            .Where(m => m.RecipientAccountId == recipientAccountId && !m.IsRead)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(m => m.IsRead, true)
+                .SetProperty(m => m.ReadAtUtc, utcNow),
+                cancellationToken);
 }
 
 /// <summary>

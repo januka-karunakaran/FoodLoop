@@ -39,6 +39,7 @@ public static class DependencyInjection
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<INotificationEventPublisher, NotificationEventPublisher>();
+        services.AddScoped<INotificationQueryService, NotificationQueryService>();
 
         return services;
     }
