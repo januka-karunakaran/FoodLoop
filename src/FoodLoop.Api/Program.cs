@@ -89,6 +89,10 @@ builder.Services.AddOptions<FoodLoop.Modules.Safety.Options.SafetyValidationOpti
     .ValidateOnStart();
 builder.Services.AddOptions<FoodLoop.Modules.Claims.Application.ClaimOptions>()
     .BindConfiguration(FoodLoop.Modules.Claims.Application.ClaimOptions.SectionName);
+builder.Services.AddOptions<FoodLoop.Modules.Notifications.Options.NotificationEmailOptions>()
+    .BindConfiguration(FoodLoop.Modules.Notifications.Options.NotificationEmailOptions.SectionName)
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
 
 var jwtOptions = builder.Configuration
     .GetSection(JwtOptions.SectionName)
