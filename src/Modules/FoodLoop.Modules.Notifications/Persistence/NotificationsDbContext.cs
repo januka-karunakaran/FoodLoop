@@ -12,6 +12,7 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
 
     public DbSet<NotificationMessage> NotificationMessages => Set<NotificationMessage>();
     public DbSet<NotificationOutboxEvent> NotificationOutboxEvents => Set<NotificationOutboxEvent>();
+    public DbSet<NotificationDeliveryLog> NotificationDeliveryLogs => Set<NotificationDeliveryLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -47,6 +48,20 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
             entity.HasIndex(e => e.DeduplicationKey)
                 .IsUnique()
                 .HasFilter("\"DeduplicationKey\" IS NOT NULL");
+        });
+
+        modelBuilder.Entity<NotificationDeliveryLog>(entity =>
+        {
+            entity.ToTable("notification_delivery_logs");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Channel).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(e => e.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(e => e.ErrorSummary).HasMaxLength(NotificationDeliveryLog.MaxErrorSummaryLength);
+
+            entity.HasIndex(e => e.OutboxEventId);
+            entity.HasIndex(e => new { e.OutboxEventId, e.RecipientAccountId, e.Channel })
+                .IsUnique()
+                .HasFilter("\"Status\" = 'Succeeded'");
         });
     }
 }
