@@ -54,6 +54,8 @@ public static class DependencyInjection
                 : sp.GetRequiredService<LocalFakeNotificationEmailTransport>();
         });
         services.AddScoped<INotificationEmailDispatcher, NotificationEmailDispatcher>();
+        services.AddScoped<INotificationOutboxWorkerRepository, NotificationOutboxWorkerRepository>();
+        services.AddScoped<INotificationOutboxWorkerService, NotificationOutboxWorkerService>();
 
         return services;
     }
