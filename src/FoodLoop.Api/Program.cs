@@ -79,6 +79,10 @@ builder.Services.AddModerationModule(
     databaseOptions.ConnectionString,
     databaseOptions.MaxPoolSize,
     databaseOptions.CommandTimeoutSeconds);
+builder.Services.AddNotificationsModule(
+    databaseOptions.ConnectionString,
+    databaseOptions.MaxPoolSize,
+    databaseOptions.CommandTimeoutSeconds);
 builder.Services.AddOptions<FoodLoop.Modules.Safety.Options.SafetyValidationOptions>()
     .BindConfiguration(FoodLoop.Modules.Safety.Options.SafetyValidationOptions.SectionName)
     .ValidateDataAnnotations()
