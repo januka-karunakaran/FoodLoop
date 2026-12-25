@@ -26,6 +26,15 @@ public sealed class NotificationsOutboxTransactionalTests
             CommittedOutbox.Add(outboxEvent);
             return Task.CompletedTask;
         }
+
+        public Task<(IReadOnlyList<NotificationMessage> Items, int TotalCount, int UnreadCount)> GetPagedForRecipientAsync(Guid recipientAccountId, bool? unreadOnly, int page, int pageSize, CancellationToken cancellationToken)
+            => Task.FromResult<(IReadOnlyList<NotificationMessage>, int, int)>(([], 0, 0));
+
+        public Task<FoodLoop.SharedKernel.Result<NotificationMessage>> MarkAsReadAsync(Guid recipientAccountId, Guid notificationId, DateTimeOffset utcNow, CancellationToken cancellationToken)
+            => Task.FromResult(FoodLoop.SharedKernel.Result.Failure<NotificationMessage>(new FoodLoop.SharedKernel.Error("notifications.not_found", "Not found")));
+
+        public Task<int> MarkAllAsReadAsync(Guid recipientAccountId, DateTimeOffset utcNow, CancellationToken cancellationToken)
+            => Task.FromResult(0);
     }
 
     [Fact]
