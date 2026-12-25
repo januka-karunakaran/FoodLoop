@@ -1,0 +1,35 @@
+using FoodLoop.Modules.Notifications.Domain;
+using Microsoft.EntityFrameworkCore;
+
+namespace FoodLoop.Modules.Notifications.Persistence;
+
+/// <summary>
+/// Entity Framework Core DbContext for the Notifications module (<c>notifications</c> schema).
+/// </summary>
+public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbContext> options) : DbContext(options)
+{
+    public const string Schema = "notifications";
+
+    public DbSet<NotificationMessage> NotificationMessages => Set<NotificationMessage>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.HasDefaultSchema(Schema);
+
+        modelBuilder.Entity<NotificationMessage>(entity =>
+        {
+            entity.ToTable("notification_messages");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.EventType).HasConversion<string>().HasMaxLength(64).IsRequired();
+            entity.Property(e => e.Title).HasMaxLength(NotificationMessage.MaxTitleLength).IsRequired();
+            entity.Property(e => e.Body).HasMaxLength(NotificationMessage.MaxBodyLength).IsRequired();
+            entity.Property(e => e.ReferenceType).HasMaxLength(NotificationMessage.MaxReferenceTypeLength);
+            entity.Property(e => e.DeduplicationKey).HasMaxLength(NotificationMessage.MaxDeduplicationKeyLength);
+
+            entity.HasIndex(e => new { e.RecipientAccountId, e.IsRead, e.CreatedAtUtc });
+            entity.HasIndex(e => new { e.RecipientAccountId, e.DeduplicationKey })
+                .IsUnique()
+                .HasFilter("\"DeduplicationKey\" IS NOT NULL");
+        });
+    }
+}
