@@ -9,10 +9,15 @@ public sealed class NotificationsModelAndContractTests
     private sealed class InMemoryNotificationRepo : INotificationRepository
     {
         public List<NotificationMessage> Saved { get; } = [];
+        public List<NotificationOutboxEvent> Outbox { get; } = [];
 
-        public Task AddRangeAsync(IReadOnlyList<NotificationMessage> messages, CancellationToken cancellationToken)
+        public Task AddWithOutboxTransactionAsync(
+            IReadOnlyList<NotificationMessage> messages,
+            NotificationOutboxEvent outboxEvent,
+            CancellationToken cancellationToken)
         {
             Saved.AddRange(messages);
+            Outbox.Add(outboxEvent);
             return Task.CompletedTask;
         }
     }
