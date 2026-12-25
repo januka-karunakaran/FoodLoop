@@ -13,6 +13,8 @@ public sealed class ModerationDbContext(DbContextOptions<ModerationDbContext> op
     public DbSet<IssueReport> IssueReports => Set<IssueReport>();
     public DbSet<IssueEvidence> IssueEvidences => Set<IssueEvidence>();
     public DbSet<IssueAuditRecord> IssueAuditRecords => Set<IssueAuditRecord>();
+    public DbSet<PlatformPolicySetting> PlatformPolicySettings => Set<PlatformPolicySetting>();
+    public DbSet<PolicyAuditRecord> PolicyAuditRecords => Set<PolicyAuditRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -58,6 +60,29 @@ public sealed class ModerationDbContext(DbContextOptions<ModerationDbContext> op
             entity.Property(e => e.Sha256Hex).HasMaxLength(64).IsRequired();
             entity.Property(e => e.OriginalFileName).HasMaxLength(IssueEvidence.MaxFileNameLength).IsRequired();
             entity.HasIndex(e => e.IssueReportId);
+        });
+
+        modelBuilder.Entity<PlatformPolicySetting>(entity =>
+        {
+            entity.ToTable("platform_policy_settings");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.PolicyKey).HasMaxLength(PlatformPolicySetting.MaxKeyLength).IsRequired();
+            entity.Property(e => e.Category).HasMaxLength(PlatformPolicySetting.MaxCategoryLength).IsRequired();
+            entity.Property(e => e.PolicyValue).HasMaxLength(PlatformPolicySetting.MaxValueLength).IsRequired();
+            entity.Property(e => e.Description).HasMaxLength(PlatformPolicySetting.MaxDescriptionLength).IsRequired();
+            entity.Property(e => e.ConcurrencyVersion).IsConcurrencyToken();
+            entity.HasIndex(e => e.PolicyKey).IsUnique();
+        });
+
+        modelBuilder.Entity<PolicyAuditRecord>(entity =>
+        {
+            entity.ToTable("policy_audit_records");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.PolicyKey).HasMaxLength(PlatformPolicySetting.MaxKeyLength).IsRequired();
+            entity.Property(e => e.PreviousValue).HasMaxLength(PlatformPolicySetting.MaxValueLength).IsRequired();
+            entity.Property(e => e.NewValue).HasMaxLength(PlatformPolicySetting.MaxValueLength).IsRequired();
+            entity.Property(e => e.Reason).HasMaxLength(PolicyAuditRecord.MaxReasonLength).IsRequired();
+            entity.HasIndex(e => e.PolicyKey);
         });
     }
 }

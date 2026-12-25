@@ -216,6 +216,40 @@ public static class ModerationEndpoints
             })
             .AddEndpointFilter<ValidationFilter<SuspendOrganizationModerationRequest>>();
 
+        var adminPolicies = v1.MapGroup("/admin/policies")
+            .RequireAuthorization(new AuthorizeAttribute { Roles = "Administrator" });
+
+        adminPolicies.MapGet("/", async (
+                IPlatformPolicyService policyService,
+                CancellationToken cancellationToken)
+            => Results.Ok(await policyService.GetEffectivePoliciesAsync(cancellationToken)));
+
+        adminPolicies.MapPut("/{policyKey}", async (
+                string policyKey,
+                UpdatePlatformPolicyRequest request,
+                ClaimsPrincipal user,
+                IPlatformPolicyService policyService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var adminAccountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await policyService.UpdatePolicyAsync(adminAccountId, policyKey, request, cancellationToken);
+                return result.IsFailure ? MapModerationError(result.Error) : Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<UpdatePlatformPolicyRequest>>();
+
+        adminPolicies.MapGet("/{policyKey}/audit", async (
+                string policyKey,
+                IPlatformPolicyService policyService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await policyService.GetPolicyAuditAsync(policyKey, cancellationToken);
+                return result.IsFailure ? MapModerationError(result.Error) : Results.Ok(result.Value);
+            });
+
         return v1;
     }
 
@@ -231,7 +265,7 @@ public static class ModerationEndpoints
     {
         var statusCode = error.Code switch
         {
-            "pickup.not_found" or "offers.not_found" or "organizations.not_found" or "moderation.not_found" or "moderation.evidence_not_found" => StatusCodes.Status404NotFound,
+            "pickup.not_found" or "offers.not_found" or "organizations.not_found" or "moderation.not_found" or "moderation.evidence_not_found" or "moderation.unknown_policy_key" => StatusCodes.Status404NotFound,
             "moderation.forbidden" or "moderation.offer_not_visible" => StatusCodes.Status403Forbidden,
             "moderation.invalid_transition"
                 or "moderation.duplicate_open_report"
@@ -292,5 +326,14 @@ public sealed class SuspendOrganizationModerationRequestValidator : AbstractVali
     public SuspendOrganizationModerationRequestValidator()
     {
         RuleFor(x => x.Reason).NotEmpty().MaximumLength(IssueReport.MaxResolutionReasonLength);
+    }
+}
+
+public sealed class UpdatePlatformPolicyRequestValidator : AbstractValidator<UpdatePlatformPolicyRequest>
+{
+    public UpdatePlatformPolicyRequestValidator()
+    {
+        RuleFor(x => x.Value).NotEmpty().MaximumLength(PlatformPolicySetting.MaxValueLength);
+        RuleFor(x => x.Reason).NotEmpty().MaximumLength(PolicyAuditRecord.MaxReasonLength);
     }
 }
