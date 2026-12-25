@@ -58,6 +58,8 @@ public sealed record TransitionIssueStatusRequest(
 
 public sealed record HideOfferModerationRequest(string Reason);
 
+public sealed record SuspendOrganizationModerationRequest(string Reason);
+
 public sealed record IssueReportResponse(
     Guid Id,
     Guid ReporterAccountId,
@@ -131,6 +133,12 @@ public interface IIssueReportingService
         Guid issueId,
         HideOfferModerationRequest request,
         CancellationToken cancellationToken);
+
+    Task<Result<IssueReportResponse>> SuspendTargetOrganizationAsync(
+        Guid adminAccountId,
+        Guid issueId,
+        SuspendOrganizationModerationRequest request,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -144,7 +152,8 @@ public sealed class IssueReportingService(
     IRecipientOrganizationGuard? recipientGuard = null,
     IOfferIssueContextReader? offerReader = null,
     IPrivateObjectStorage? objectStorage = null,
-    IOfferModerationActionService? offerModerationAction = null) : IIssueReportingService
+    IOfferModerationActionService? offerModerationAction = null,
+    IOrganizationModerationService? organizationModeration = null) : IIssueReportingService
 {
     public const int MaxReportsPerWindow = 5;
     public const int RateLimitWindowMinutes = 15;
@@ -635,6 +644,72 @@ public sealed class IssueReportingService(
                     prevStatus,
                     issue.Status,
                     $"Removed offer {issue.OfferId.Value:N} by moderation: {request.Reason.Trim()}",
+                    now);
+
+                return Result.Success((ToResponse(issue), audit));
+            },
+            cancellationToken);
+    }
+
+    public Task<Result<IssueReportResponse>> SuspendTargetOrganizationAsync(
+        Guid adminAccountId,
+        Guid issueId,
+        SuspendOrganizationModerationRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (adminAccountId == Guid.Empty || issueId == Guid.Empty || string.IsNullOrWhiteSpace(request.Reason))
+        {
+            return Task.FromResult(Result.Failure<IssueReportResponse>(
+                new Error("moderation.invalid_request", "AdminAccountId, IssueId, and Reason are required.")));
+        }
+
+        if (organizationModeration is null)
+        {
+            return Task.FromResult(Result.Failure<IssueReportResponse>(
+                new Error("moderation.organization_action_unavailable", "Organization moderation service is not configured.")));
+        }
+
+        return repository.ExecuteWithRowLockAsync<IssueReportResponse>(
+            issueId,
+            async (issue, ct) =>
+            {
+                if (!issue.TargetOrganizationId.HasValue)
+                {
+                    return Result.Failure<(IssueReportResponse, IssueAuditRecord)>(
+                        new Error("moderation.organization_linkage_required", "Issue report is not linked to a target organization."));
+                }
+
+                var suspendResult = await organizationModeration.SuspendOrganizationByModerationAsync(
+                    issue.TargetOrganizationId.Value,
+                    request.Reason,
+                    adminAccountId,
+                    ct);
+
+                if (suspendResult.IsFailure)
+                {
+                    return Result.Failure<(IssueReportResponse, IssueAuditRecord)>(suspendResult.Error);
+                }
+
+                var now = timeProvider.GetUtcNow();
+                var prevStatus = issue.Status;
+                if (issue.Status is IssueStatus.Open or IssueStatus.UnderReview)
+                {
+                    var transition = issue.TransitionTo(IssueStatus.ActionTaken, request.Reason, adminAccountId, now);
+                    if (transition.IsFailure)
+                    {
+                        return Result.Failure<(IssueReportResponse, IssueAuditRecord)>(transition.Error);
+                    }
+                }
+
+                var audit = IssueAuditRecord.Create(
+                    issue.Id,
+                    adminAccountId,
+                    "OrganizationSuspendedByModeration",
+                    prevStatus,
+                    issue.Status,
+                    $"Suspended organization {issue.TargetOrganizationId.Value:N} by moderation: {request.Reason.Trim()}",
                     now);
 
                 return Result.Success((ToResponse(issue), audit));

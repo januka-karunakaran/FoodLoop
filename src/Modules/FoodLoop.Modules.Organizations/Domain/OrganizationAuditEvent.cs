@@ -13,7 +13,9 @@ public enum OrganizationAuditEventType
     OrganizationReinstated = 9,
     InvitationIssued = 10,
     InvitationAccepted = 11,
-    MembershipRevoked = 12
+    MembershipRevoked = 12,
+    OrganizationFlagged = 13,
+    OrganizationFlagCleared = 14
 }
 
 /// <summary>
