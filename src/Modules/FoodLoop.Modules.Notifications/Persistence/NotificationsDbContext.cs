@@ -11,6 +11,7 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
     public const string Schema = "notifications";
 
     public DbSet<NotificationMessage> NotificationMessages => Set<NotificationMessage>();
+    public DbSet<NotificationOutboxEvent> NotificationOutboxEvents => Set<NotificationOutboxEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -28,6 +29,22 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
 
             entity.HasIndex(e => new { e.RecipientAccountId, e.IsRead, e.CreatedAtUtc });
             entity.HasIndex(e => new { e.RecipientAccountId, e.DeduplicationKey })
+                .IsUnique()
+                .HasFilter("\"DeduplicationKey\" IS NOT NULL");
+        });
+
+        modelBuilder.Entity<NotificationOutboxEvent>(entity =>
+        {
+            entity.ToTable("notification_outbox_events");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.EventType).HasConversion<string>().HasMaxLength(64).IsRequired();
+            entity.Property(e => e.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(e => e.PayloadJson).IsRequired();
+            entity.Property(e => e.DeduplicationKey).HasMaxLength(NotificationMessage.MaxDeduplicationKeyLength);
+            entity.Property(e => e.LastError).HasMaxLength(NotificationOutboxEvent.MaxErrorLength);
+
+            entity.HasIndex(e => new { e.Status, e.NextAttemptAtUtc });
+            entity.HasIndex(e => e.DeduplicationKey)
                 .IsUnique()
                 .HasFilter("\"DeduplicationKey\" IS NOT NULL");
         });

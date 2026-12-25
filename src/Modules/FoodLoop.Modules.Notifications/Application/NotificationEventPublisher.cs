@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FoodLoop.Modules.Notifications.Domain;
 using FoodLoop.Modules.Notifications.Persistence;
 using FoodLoop.SharedKernel;
@@ -7,20 +8,38 @@ namespace FoodLoop.Modules.Notifications.Application;
 
 public interface INotificationRepository
 {
-    Task AddRangeAsync(IReadOnlyList<NotificationMessage> messages, CancellationToken cancellationToken);
+    Task AddWithOutboxTransactionAsync(
+        IReadOnlyList<NotificationMessage> messages,
+        NotificationOutboxEvent outboxEvent,
+        CancellationToken cancellationToken);
 }
 
 public sealed class NotificationRepository(NotificationsDbContext dbContext) : INotificationRepository
 {
-    public async Task AddRangeAsync(IReadOnlyList<NotificationMessage> messages, CancellationToken cancellationToken)
+    public async Task AddWithOutboxTransactionAsync(
+        IReadOnlyList<NotificationMessage> messages,
+        NotificationOutboxEvent outboxEvent,
+        CancellationToken cancellationToken)
     {
-        dbContext.NotificationMessages.AddRange(messages);
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await using var tx = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            dbContext.NotificationMessages.AddRange(messages);
+            dbContext.NotificationOutboxEvents.Add(outboxEvent);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await tx.CommitAsync(cancellationToken);
+        }
+        catch (Exception)
+        {
+            await tx.RollbackAsync(cancellationToken);
+            dbContext.ChangeTracker.Clear();
+            throw;
+        }
     }
 }
 
 /// <summary>
-/// Validates notification event contracts and persists per-recipient notification messages.
+/// Validates notification event contracts and atomically persists per-recipient messages and an outbox event.
 /// </summary>
 public sealed class NotificationEventPublisher(
     INotificationRepository repository,
@@ -69,7 +88,25 @@ public sealed class NotificationEventPublisher(
             messages.Add(created.Value);
         }
 
-        await repository.AddRangeAsync(messages, cancellationToken);
+        var serializedPayload = JsonSerializer.Serialize(new
+        {
+            payload.EventType,
+            RecipientAccountIds = distinctRecipients,
+            MessageIds = messages.Select(m => m.Id).ToList(),
+            payload.Title,
+            payload.Body,
+            payload.ReferenceType,
+            payload.ReferenceId,
+            IsMandatory = messages.Any(m => m.IsMandatory)
+        });
+
+        var outboxEvent = NotificationOutboxEvent.Create(
+            payload.EventType,
+            serializedPayload,
+            payload.DeduplicationKey,
+            now);
+
+        await repository.AddWithOutboxTransactionAsync(messages, outboxEvent, cancellationToken);
         return Result.Success(messages.Count);
     }
 }
