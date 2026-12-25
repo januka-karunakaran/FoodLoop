@@ -56,6 +56,7 @@ public static class DependencyInjection
         services.AddScoped<INotificationEmailDispatcher, NotificationEmailDispatcher>();
         services.AddScoped<INotificationOutboxWorkerRepository, NotificationOutboxWorkerRepository>();
         services.AddScoped<INotificationOutboxWorkerService, NotificationOutboxWorkerService>();
+        services.AddScoped<INotificationReminderService, NotificationReminderService>();
 
         return services;
     }

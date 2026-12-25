@@ -50,6 +50,7 @@ public static class DependencyInjection
         services.AddScoped<IDonorOrganizationGuard, DonorOrganizationGuard>();
         services.AddScoped<IRecipientOrganizationGuard, RecipientOrganizationGuard>();
         services.AddScoped<FoodLoop.SharedKernel.Contracts.IOrganizationModerationService, OrganizationModerationService>();
+        services.AddScoped<FoodLoop.SharedKernel.Contracts.IOrganizationMemberAccountReader, OrganizationMemberAccountReader>();
 
         return services;
     }

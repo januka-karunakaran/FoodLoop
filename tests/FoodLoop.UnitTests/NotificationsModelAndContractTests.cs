@@ -29,6 +29,9 @@ public sealed class NotificationsModelAndContractTests
 
         public Task<int> MarkAllAsReadAsync(Guid recipientAccountId, DateTimeOffset utcNow, CancellationToken cancellationToken)
             => Task.FromResult(0);
+
+        public Task<bool> ExistsOutboxByDeduplicationKeyAsync(string deduplicationKey, CancellationToken cancellationToken)
+            => Task.FromResult(Outbox.Any(o => o.DeduplicationKey == deduplicationKey));
     }
 
     [Fact]

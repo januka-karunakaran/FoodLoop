@@ -49,6 +49,9 @@ public sealed class NotificationsInboxAndIsolationTests
             }
             return Task.FromResult(count);
         }
+
+        public Task<bool> ExistsOutboxByDeduplicationKeyAsync(string deduplicationKey, CancellationToken cancellationToken)
+            => Task.FromResult(false);
     }
 
     [Fact]
