@@ -29,6 +29,12 @@ public sealed class Organization
 
     public string? SuspensionReason { get; private set; }
 
+    public bool IsFlagged { get; private set; }
+
+    public string? FlagReason { get; private set; }
+
+    public DateTimeOffset? FlaggedAtUtc { get; private set; }
+
     public string? AddressLine1 { get; private set; }
 
     public string? City { get; private set; }
@@ -205,6 +211,27 @@ public sealed class Organization
         SuspendedAtUtc = null;
         VerificationNotes = string.IsNullOrWhiteSpace(notes) ? null : ValidateRequiredField(notes, 2000, nameof(notes));
         VerificationStatus = OrganizationVerificationStatus.Verified;
+        UpdatedAtUtc = utcNow;
+    }
+
+    public void Flag(string reason, DateTimeOffset utcNow)
+    {
+        FlagReason = ValidateRequiredField(reason, 1000, nameof(reason));
+        IsFlagged = true;
+        FlaggedAtUtc = utcNow;
+        UpdatedAtUtc = utcNow;
+    }
+
+    public void ClearFlag(DateTimeOffset utcNow)
+    {
+        if (!IsFlagged)
+        {
+            throw new InvalidOperationException("Organization is not currently flagged.");
+        }
+
+        IsFlagged = false;
+        FlagReason = null;
+        FlaggedAtUtc = null;
         UpdatedAtUtc = utcNow;
     }
 

@@ -47,7 +47,10 @@ public sealed record OrganizationProfileResponse(
     double? Longitude,
     bool HasCompleteProfileMetadata,
     string? VerificationNotes,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    bool IsFlagged = false,
+    string? FlagReason = null,
+    DateTimeOffset? FlaggedAtUtc = null);
 
 public sealed record AdminVerificationQueueItem(
     Guid Id,
@@ -133,6 +136,16 @@ public interface IOrganizationService
         CancellationToken cancellationToken);
 
     Task<Result<OrganizationProfileResponse>> ReinstateOrganizationAsync(
+        Guid organizationId,
+        string? notes,
+        CancellationToken cancellationToken);
+
+    Task<Result<OrganizationProfileResponse>> FlagOrganizationAsync(
+        Guid organizationId,
+        string reason,
+        CancellationToken cancellationToken);
+
+    Task<Result<OrganizationProfileResponse>> ClearOrganizationFlagAsync(
         Guid organizationId,
         string? notes,
         CancellationToken cancellationToken);
@@ -507,6 +520,28 @@ public sealed class OrganizationService(
             (org, now) => org.Reinstate(notes, now),
             cancellationToken);
 
+    public Task<Result<OrganizationProfileResponse>> FlagOrganizationAsync(
+        Guid organizationId,
+        string reason,
+        CancellationToken cancellationToken) =>
+        ApplyVerificationTransitionAsync(
+            organizationId,
+            OrganizationAuditEventType.OrganizationFlagged,
+            $"Flagged organization for moderation review: {reason?.Trim()}",
+            (org, now) => org.Flag(reason!, now),
+            cancellationToken);
+
+    public Task<Result<OrganizationProfileResponse>> ClearOrganizationFlagAsync(
+        Guid organizationId,
+        string? notes,
+        CancellationToken cancellationToken) =>
+        ApplyVerificationTransitionAsync(
+            organizationId,
+            OrganizationAuditEventType.OrganizationFlagCleared,
+            string.IsNullOrWhiteSpace(notes) ? "Cleared organization moderation flag." : $"Cleared organization flag: {notes.Trim()}",
+            (org, now) => org.ClearFlag(now),
+            cancellationToken);
+
     public async Task<Result<IReadOnlyList<OrganizationMemberResponse>>> ListMembersAsync(
         Guid organizationId,
         Guid actorAccountId,
@@ -727,5 +762,8 @@ public sealed class OrganizationService(
             org.Longitude,
             org.HasCompleteProfileMetadata,
             org.VerificationNotes,
-            org.UpdatedAtUtc);
+            org.UpdatedAtUtc,
+            org.IsFlagged,
+            org.FlagReason,
+            org.FlaggedAtUtc);
 }

@@ -45,6 +45,9 @@ public sealed class OrganizationsDbContext(DbContextOptions<OrganizationsDbConte
 
             entity.Property(e => e.VerificationNotes).HasMaxLength(2000);
             entity.Property(e => e.SuspensionReason).HasMaxLength(1000);
+            entity.Property(e => e.IsFlagged).IsRequired().HasDefaultValue(false);
+            entity.Property(e => e.FlagReason).HasMaxLength(1000);
+            entity.Property(e => e.FlaggedAtUtc);
             entity.Property(e => e.AddressLine1).HasMaxLength(200);
             entity.Property(e => e.City).HasMaxLength(100);
             entity.Property(e => e.District).HasMaxLength(100);

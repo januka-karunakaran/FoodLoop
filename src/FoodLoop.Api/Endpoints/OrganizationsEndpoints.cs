@@ -426,6 +426,27 @@ public static class OrganizationsEndpoints
                 return result.IsFailure ? MapOrganizationError(result.Error) : Results.Ok(result.Value);
             });
 
+        adminOrgs.MapPost("/{organizationId:guid}/flag", async (
+                Guid organizationId,
+                SuspendOrganizationRequest request,
+                IOrganizationService organizationService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await organizationService.FlagOrganizationAsync(organizationId, request.Reason, cancellationToken);
+                return result.IsFailure ? MapOrganizationError(result.Error) : Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<SuspendOrganizationRequest>>();
+
+        adminOrgs.MapPost("/{organizationId:guid}/clear-flag", async (
+                Guid organizationId,
+                VerificationDecisionRequest? request,
+                IOrganizationService organizationService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await organizationService.ClearOrganizationFlagAsync(organizationId, request?.Notes, cancellationToken);
+                return result.IsFailure ? MapOrganizationError(result.Error) : Results.Ok(result.Value);
+            });
+
         return v1;
     }
 

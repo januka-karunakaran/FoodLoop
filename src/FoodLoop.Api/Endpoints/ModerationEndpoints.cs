@@ -199,6 +199,23 @@ public static class ModerationEndpoints
             })
             .AddEndpointFilter<ValidationFilter<HideOfferModerationRequest>>();
 
+        adminIssues.MapPost("/{issueId:guid}/suspend-organization", async (
+                Guid issueId,
+                SuspendOrganizationModerationRequest request,
+                ClaimsPrincipal user,
+                IIssueReportingService reportingService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var adminAccountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await reportingService.SuspendTargetOrganizationAsync(adminAccountId, issueId, request, cancellationToken);
+                return result.IsFailure ? MapModerationError(result.Error) : Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<SuspendOrganizationModerationRequest>>();
+
         return v1;
     }
 
@@ -214,11 +231,12 @@ public static class ModerationEndpoints
     {
         var statusCode = error.Code switch
         {
-            "pickup.not_found" or "offers.not_found" or "moderation.not_found" or "moderation.evidence_not_found" => StatusCodes.Status404NotFound,
+            "pickup.not_found" or "offers.not_found" or "organizations.not_found" or "moderation.not_found" or "moderation.evidence_not_found" => StatusCodes.Status404NotFound,
             "moderation.forbidden" or "moderation.offer_not_visible" => StatusCodes.Status403Forbidden,
             "moderation.invalid_transition"
                 or "moderation.duplicate_open_report"
                 or "moderation.concurrent_conflict"
+                or "organizations.invalid_transition"
                 or "offers.already_terminal" => StatusCodes.Status409Conflict,
             "moderation.rate_limit_exceeded" => StatusCodes.Status429TooManyRequests,
             _ => StatusCodes.Status400BadRequest
@@ -264,6 +282,14 @@ public sealed class TransitionIssueStatusRequestValidator : AbstractValidator<Tr
 public sealed class HideOfferModerationRequestValidator : AbstractValidator<HideOfferModerationRequest>
 {
     public HideOfferModerationRequestValidator()
+    {
+        RuleFor(x => x.Reason).NotEmpty().MaximumLength(IssueReport.MaxResolutionReasonLength);
+    }
+}
+
+public sealed class SuspendOrganizationModerationRequestValidator : AbstractValidator<SuspendOrganizationModerationRequest>
+{
+    public SuspendOrganizationModerationRequestValidator()
     {
         RuleFor(x => x.Reason).NotEmpty().MaximumLength(IssueReport.MaxResolutionReasonLength);
     }
