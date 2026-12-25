@@ -1,9 +1,11 @@
 using FoodLoop.Modules.Notifications.Application;
+using FoodLoop.Modules.Notifications.Options;
 using FoodLoop.Modules.Notifications.Persistence;
 using FoodLoop.SharedKernel.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace FoodLoop.Modules.Notifications;
@@ -40,6 +42,18 @@ public static class DependencyInjection
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<INotificationEventPublisher, NotificationEventPublisher>();
         services.AddScoped<INotificationQueryService, NotificationQueryService>();
+
+        services.AddOptions<NotificationEmailOptions>();
+
+        services.TryAddSingleton<LocalFakeNotificationEmailTransport>();
+        services.TryAddSingleton<INotificationEmailTransport>(sp =>
+        {
+            var opts = sp.GetRequiredService<IOptions<NotificationEmailOptions>>().Value;
+            return opts.Provider.Equals(NotificationEmailOptions.SmtpProvider, StringComparison.OrdinalIgnoreCase)
+                ? ActivatorUtilities.CreateInstance<SmtpNotificationEmailTransport>(sp)
+                : sp.GetRequiredService<LocalFakeNotificationEmailTransport>();
+        });
+        services.AddScoped<INotificationEmailDispatcher, NotificationEmailDispatcher>();
 
         return services;
     }
