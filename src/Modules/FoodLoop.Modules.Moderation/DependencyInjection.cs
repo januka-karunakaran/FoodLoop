@@ -38,6 +38,8 @@ public static class DependencyInjection
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IIssueReportRepository, IssueReportRepository>();
         services.AddScoped<IIssueReportingService, IssueReportingService>();
+        services.AddScoped<IPlatformPolicyRepository, PlatformPolicyRepository>();
+        services.AddScoped<IPlatformPolicyService, PlatformPolicyService>();
         return services;
     }
 }
