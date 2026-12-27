@@ -1,0 +1,80 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using FoodLoop.Modules.Reporting.Application;
+using FoodLoop.SharedKernel;
+
+namespace FoodLoop.Api.Endpoints;
+
+/// <summary>
+/// Minimal API endpoints for scoped donation history, impact reporting, and audit queries.
+/// </summary>
+public static class ReportingEndpoints
+{
+    public static RouteGroupBuilder MapReportingEndpoints(this RouteGroupBuilder v1)
+    {
+        var reports = v1.MapGroup("/reports").RequireAuthorization();
+
+        reports.MapGet("/organizations/{organizationId:guid}/donor-history", async (
+                Guid organizationId,
+                int? page,
+                int? pageSize,
+                ClaimsPrincipal user,
+                IReportingService reportingService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await reportingService.GetDonorHistoryAsync(
+                    organizationId,
+                    accountId,
+                    page ?? 1,
+                    pageSize ?? 20,
+                    cancellationToken);
+
+                return result.IsFailure ? MapReportingError(result.Error) : Results.Ok(result.Value);
+            });
+
+        reports.MapGet("/organizations/{organizationId:guid}/recipient-history", async (
+                Guid organizationId,
+                int? page,
+                int? pageSize,
+                ClaimsPrincipal user,
+                IReportingService reportingService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await reportingService.GetRecipientHistoryAsync(
+                    organizationId,
+                    accountId,
+                    page ?? 1,
+                    pageSize ?? 20,
+                    cancellationToken);
+
+                return result.IsFailure ? MapReportingError(result.Error) : Results.Ok(result.Value);
+            });
+
+        return v1;
+    }
+
+    private static bool TryGetAccountId(ClaimsPrincipal user, out Guid accountId)
+    {
+        var raw = user.FindFirstValue(JwtRegisteredClaimNames.Sub) ?? user.FindFirstValue(ClaimTypes.NameIdentifier);
+        return Guid.TryParse(raw, out accountId);
+    }
+
+    private static IResult MapReportingError(Error error) =>
+        error.Code switch
+        {
+            "Reporting.InvalidPage" or "Reporting.InvalidPageSize" => Results.BadRequest(new { error.Code, error.Message }),
+            "Reporting.OrganizationNotFound" => Results.NotFound(new { error.Code, error.Message }),
+            "Reporting.DonorAccessForbidden" or "Reporting.RecipientAccessForbidden" => Results.Json(new { error.Code, error.Message }, statusCode: StatusCodes.Status403Forbidden),
+            _ => Results.Problem(error.Message, statusCode: StatusCodes.Status500InternalServerError)
+        };
+}

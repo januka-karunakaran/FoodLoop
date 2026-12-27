@@ -84,6 +84,7 @@ builder.Services.AddNotificationsModule(
     databaseOptions.ConnectionString,
     databaseOptions.MaxPoolSize,
     databaseOptions.CommandTimeoutSeconds);
+builder.Services.AddReportingModule();
 builder.Services.AddOptions<FoodLoop.Modules.Safety.Options.SafetyValidationOptions>()
     .BindConfiguration(FoodLoop.Modules.Safety.Options.SafetyValidationOptions.SectionName)
     .ValidateDataAnnotations()
@@ -300,6 +301,7 @@ v1.MapClaimsEndpoints();
 v1.MapPickupEndpoints();
 v1.MapModerationEndpoints();
 v1.MapNotificationsEndpoints();
+v1.MapReportingEndpoints();
 
 v1.MapGet("/admin/inventory/reconciliation", async (
         IInventoryReconciliationService reconciliationService,

@@ -49,6 +49,7 @@ public static class DependencyInjection
         services.AddScoped<FoodLoop.SharedKernel.Contracts.IAcceptedClaimPickupReader, AcceptedClaimPickupReader>();
         services.AddScoped<FoodLoop.SharedKernel.Contracts.IPickupCompletionCoordinator, PickupCompletionCoordinator>();
         services.AddScoped<FoodLoop.SharedKernel.Contracts.IExpiryReminderSource, ClaimExpiryReminderSource>();
+        services.AddScoped<FoodLoop.SharedKernel.Contracts.IDonationHistoryReadSource, ClaimDonationHistoryReadSource>();
 
         return services;
     }
