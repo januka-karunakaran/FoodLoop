@@ -5,6 +5,7 @@ using FoodLoop.Api.Conventions;
 using FoodLoop.Modules.Notifications.Application;
 using FoodLoop.Modules.Notifications.Domain;
 using FoodLoop.SharedKernel;
+using Microsoft.AspNetCore.Authorization;
 
 namespace FoodLoop.Api.Endpoints;
 
@@ -98,6 +99,14 @@ public static class NotificationsEndpoints
                 return result.IsFailure ? MapNotificationError(result.Error) : Results.Ok(result.Value);
             })
             .AddEndpointFilter<ValidationFilter<UpdateNotificationPreferencesRequest>>();
+
+        var adminNotifications = v1.MapGroup("/admin/notifications")
+            .RequireAuthorization(new AuthorizeAttribute { Roles = "Administrator" });
+
+        adminNotifications.MapGet("/metrics", async (
+                INotificationObservabilityService observabilityService,
+                CancellationToken cancellationToken)
+            => Results.Ok(await observabilityService.GetDeliveryMetricsAsync(cancellationToken)));
 
         return v1;
     }
