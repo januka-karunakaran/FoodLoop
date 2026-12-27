@@ -41,3 +41,36 @@ public interface IDonationHistoryReadSource
         int pageSize,
         CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// Non-double-counted quantity breakdown for a single measurement unit.
+/// </summary>
+public sealed record UnitQuantityMetricsDto(
+    string Unit,
+    decimal OfferedQuantity,
+    decimal AvailableQuantity,
+    decimal ReservedQuantity,
+    decimal CollectedQuantity,
+    decimal ExpiredQuantity,
+    decimal CancelledQuantity);
+
+/// <summary>
+/// Scoped quantity metrics response grouped by measurement unit.
+/// </summary>
+public sealed record QuantityMetricsResponse(
+    Guid? OrganizationId,
+    DateTimeOffset? FromUtc,
+    DateTimeOffset? ToUtc,
+    IReadOnlyList<UnitQuantityMetricsDto> ByUnit);
+
+/// <summary>
+/// Cross-module read contract allowing Reporting to aggregate offer quantities by unit without double counting.
+/// </summary>
+public interface IQuantityMetricsReadSource
+{
+    Task<IReadOnlyList<UnitQuantityMetricsDto>> GetQuantityMetricsAsync(
+        Guid? donorOrganizationId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken);
+}

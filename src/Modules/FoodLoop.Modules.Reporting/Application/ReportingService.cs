@@ -21,6 +21,18 @@ public interface IReportingService
         int page,
         int pageSize,
         CancellationToken cancellationToken);
+
+    Task<Result<QuantityMetricsResponse>> GetDonorQuantityMetricsAsync(
+        Guid donorOrganizationId,
+        Guid actorAccountId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken);
+
+    Task<Result<QuantityMetricsResponse>> GetPlatformQuantityMetricsAsync(
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -29,7 +41,8 @@ public interface IReportingService
 public sealed class ReportingService(
     IDonorOrganizationGuard donorGuard,
     IRecipientOrganizationGuard recipientGuard,
-    IDonationHistoryReadSource historyReadSource) : IReportingService
+    IDonationHistoryReadSource historyReadSource,
+    IQuantityMetricsReadSource quantityMetricsReadSource) : IReportingService
 {
     public const int MaxPageSize = 100;
 
@@ -91,6 +104,71 @@ public sealed class ReportingService(
 
         var response = await historyReadSource.GetRecipientHistoryAsync(recipientOrganizationId, page, pageSize, cancellationToken);
         return Result.Success(response);
+    }
+
+    public async Task<Result<QuantityMetricsResponse>> GetDonorQuantityMetricsAsync(
+        Guid donorOrganizationId,
+        Guid actorAccountId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken)
+    {
+        var dateError = ValidateDateRange(fromUtc, toUtc);
+        if (dateError is not null)
+        {
+            return Result.Failure<QuantityMetricsResponse>(dateError);
+        }
+
+        var access = await donorGuard.CheckDraftAccessAsync(donorOrganizationId, actorAccountId, cancellationToken);
+        if (access.Status == DonorOfferAccessStatus.OrganizationNotFound)
+        {
+            return Result.Failure<QuantityMetricsResponse>(
+                new Error("Reporting.OrganizationNotFound", access.FailureReason ?? "Donor organization was not found."));
+        }
+
+        if (access.Status != DonorOfferAccessStatus.Allowed)
+        {
+            return Result.Failure<QuantityMetricsResponse>(
+                new Error("Reporting.DonorAccessForbidden", access.FailureReason ?? "Actor is not authorized to view donor metrics for this organization."));
+        }
+
+        var byUnit = await quantityMetricsReadSource.GetQuantityMetricsAsync(
+            donorOrganizationId,
+            fromUtc?.ToUniversalTime(),
+            toUtc?.ToUniversalTime(),
+            cancellationToken);
+
+        return Result.Success(new QuantityMetricsResponse(donorOrganizationId, fromUtc?.ToUniversalTime(), toUtc?.ToUniversalTime(), byUnit));
+    }
+
+    public async Task<Result<QuantityMetricsResponse>> GetPlatformQuantityMetricsAsync(
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken)
+    {
+        var dateError = ValidateDateRange(fromUtc, toUtc);
+        if (dateError is not null)
+        {
+            return Result.Failure<QuantityMetricsResponse>(dateError);
+        }
+
+        var byUnit = await quantityMetricsReadSource.GetQuantityMetricsAsync(
+            null,
+            fromUtc?.ToUniversalTime(),
+            toUtc?.ToUniversalTime(),
+            cancellationToken);
+
+        return Result.Success(new QuantityMetricsResponse(null, fromUtc?.ToUniversalTime(), toUtc?.ToUniversalTime(), byUnit));
+    }
+
+    private static Error? ValidateDateRange(DateTimeOffset? fromUtc, DateTimeOffset? toUtc)
+    {
+        if (fromUtc.HasValue && toUtc.HasValue && fromUtc.Value > toUtc.Value)
+        {
+            return new Error("Reporting.InvalidDateRange", "fromUtc must be less than or equal to toUtc.");
+        }
+
+        return null;
     }
 
     private static Error? ValidatePagination(int page, int pageSize)

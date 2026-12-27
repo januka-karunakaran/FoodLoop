@@ -2,6 +2,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using FoodLoop.Modules.Reporting.Application;
 using FoodLoop.SharedKernel;
+using Microsoft.AspNetCore.Authorization;
 
 namespace FoodLoop.Api.Endpoints;
 
@@ -60,6 +61,43 @@ public static class ReportingEndpoints
                 return result.IsFailure ? MapReportingError(result.Error) : Results.Ok(result.Value);
             });
 
+        reports.MapGet("/organizations/{organizationId:guid}/quantity-metrics", async (
+                Guid organizationId,
+                DateTimeOffset? fromUtc,
+                DateTimeOffset? toUtc,
+                ClaimsPrincipal user,
+                IReportingService reportingService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await reportingService.GetDonorQuantityMetricsAsync(
+                    organizationId,
+                    accountId,
+                    fromUtc,
+                    toUtc,
+                    cancellationToken);
+
+                return result.IsFailure ? MapReportingError(result.Error) : Results.Ok(result.Value);
+            });
+
+        reports.MapGet("/admin/quantity-metrics", [Authorize(Roles = "Administrator")] async (
+                DateTimeOffset? fromUtc,
+                DateTimeOffset? toUtc,
+                IReportingService reportingService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await reportingService.GetPlatformQuantityMetricsAsync(
+                    fromUtc,
+                    toUtc,
+                    cancellationToken);
+
+                return result.IsFailure ? MapReportingError(result.Error) : Results.Ok(result.Value);
+            });
+
         return v1;
     }
 
@@ -72,7 +110,7 @@ public static class ReportingEndpoints
     private static IResult MapReportingError(Error error) =>
         error.Code switch
         {
-            "Reporting.InvalidPage" or "Reporting.InvalidPageSize" => Results.BadRequest(new { error.Code, error.Message }),
+            "Reporting.InvalidPage" or "Reporting.InvalidPageSize" or "Reporting.InvalidDateRange" => Results.BadRequest(new { error.Code, error.Message }),
             "Reporting.OrganizationNotFound" => Results.NotFound(new { error.Code, error.Message }),
             "Reporting.DonorAccessForbidden" or "Reporting.RecipientAccessForbidden" => Results.Json(new { error.Code, error.Message }, statusCode: StatusCodes.Status403Forbidden),
             _ => Results.Problem(error.Message, statusCode: StatusCodes.Status500InternalServerError)
