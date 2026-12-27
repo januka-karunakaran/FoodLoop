@@ -4,6 +4,7 @@ using FluentValidation;
 using FoodLoop.Api.Configuration;
 using FoodLoop.Api.Conventions;
 using FoodLoop.Api.Endpoints;
+using FoodLoop.Api.Hubs;
 using FoodLoop.Api.Health;
 using FoodLoop.Api.Options;
 using FoodLoop.Api.Services;
@@ -119,6 +120,17 @@ builder.Services
         };
         options.Events = new JwtBearerEvents
         {
+            OnMessageReceived = context =>
+            {
+                var accessToken = context.Request.Query["access_token"];
+                var path = context.HttpContext.Request.Path;
+                if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments(NotificationHub.HubPath))
+                {
+                    context.Token = accessToken;
+                }
+
+                return Task.CompletedTask;
+            },
             OnTokenValidated = async context =>
             {
                 var sub = context.Principal?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
@@ -226,6 +238,8 @@ builder.Services.AddRateLimiter(options =>
     });
 });
 
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<FoodLoop.SharedKernel.Contracts.INotificationRealtimePusher, SignalRNotificationPusher>();
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
@@ -310,6 +324,7 @@ v1.MapPost("/system/validate-contract", (ContractProbeRequest request) => Result
 })).AddEndpointFilter<ValidationFilter<ContractProbeRequest>>().AllowAnonymous();
 
 app.MapFoodLoopHealthEndpoints();
+app.MapHub<NotificationHub>(NotificationHub.HubPath);
 
 app.MapGet("/", () => Results.Ok(Result.Success(new
 {
