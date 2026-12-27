@@ -13,6 +13,7 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
     public DbSet<NotificationMessage> NotificationMessages => Set<NotificationMessage>();
     public DbSet<NotificationOutboxEvent> NotificationOutboxEvents => Set<NotificationOutboxEvent>();
     public DbSet<NotificationDeliveryLog> NotificationDeliveryLogs => Set<NotificationDeliveryLog>();
+    public DbSet<NotificationPreference> NotificationPreferences => Set<NotificationPreference>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -62,6 +63,14 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
             entity.HasIndex(e => new { e.OutboxEventId, e.RecipientAccountId, e.Channel })
                 .IsUnique()
                 .HasFilter("\"Status\" = 'Succeeded'");
+        });
+
+        modelBuilder.Entity<NotificationPreference>(entity =>
+        {
+            entity.ToTable("notification_preferences");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.SavedCategoryFilter).HasMaxLength(NotificationPreference.MaxCategoryFilterLength);
+            entity.HasIndex(e => e.AccountId).IsUnique();
         });
     }
 }

@@ -1,6 +1,9 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using FluentValidation;
+using FoodLoop.Api.Conventions;
 using FoodLoop.Modules.Notifications.Application;
+using FoodLoop.Modules.Notifications.Domain;
 using FoodLoop.SharedKernel;
 
 namespace FoodLoop.Api.Endpoints;
@@ -66,6 +69,36 @@ public static class NotificationsEndpoints
                 return result.IsFailure ? MapNotificationError(result.Error) : Results.Ok(result.Value);
             });
 
+        notifications.MapGet("/preferences", async (
+                ClaimsPrincipal user,
+                INotificationPreferenceService preferenceService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await preferenceService.GetMyPreferencesAsync(accountId, cancellationToken);
+                return result.IsFailure ? MapNotificationError(result.Error) : Results.Ok(result.Value);
+            });
+
+        notifications.MapPut("/preferences", async (
+                UpdateNotificationPreferencesRequest request,
+                ClaimsPrincipal user,
+                INotificationPreferenceService preferenceService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await preferenceService.UpdateMyPreferencesAsync(accountId, request, cancellationToken);
+                return result.IsFailure ? MapNotificationError(result.Error) : Results.Ok(result.Value);
+            })
+            .AddEndpointFilter<ValidationFilter<UpdateNotificationPreferencesRequest>>();
+
         return v1;
     }
 
@@ -91,5 +124,19 @@ public static class NotificationsEndpoints
             statusCode: statusCode,
             type: $"https://httpstatuses.io/{statusCode}",
             extensions: new Dictionary<string, object?> { ["code"] = error.Code });
+    }
+}
+
+public sealed class UpdateNotificationPreferencesRequestValidator : AbstractValidator<UpdateNotificationPreferencesRequest>
+{
+    public UpdateNotificationPreferencesRequestValidator()
+    {
+        RuleFor(x => x.SavedCategoryFilter)
+            .MaximumLength(NotificationPreference.MaxCategoryFilterLength)
+            .When(x => x.SavedCategoryFilter is not null);
+        RuleFor(x => x.SavedRadiusKm)
+            .GreaterThan(0d)
+            .LessThanOrEqualTo(NotificationPreference.MaxRadiusKm)
+            .When(x => x.SavedRadiusKm.HasValue);
     }
 }

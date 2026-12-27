@@ -177,6 +177,48 @@ namespace FoodLoop.Modules.Notifications.Persistence.Migrations
 
                     b.ToTable("notification_outbox_events", "notifications");
                 });
+
+            modelBuilder.Entity("FoodLoop.Modules.Notifications.Domain.NotificationPreference", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("EmailOptIn")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("RealtimeOptIn")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("SavedCategoryFilter")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<double?>("SavedLatitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("SavedLongitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("SavedRadiusKm")
+                        .HasColumnType("double precision");
+
+                    b.Property<bool>("SavedSearchEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId")
+                        .IsUnique();
+
+                    b.ToTable("notification_preferences", "notifications");
+                });
 #pragma warning restore 612, 618
         }
     }
