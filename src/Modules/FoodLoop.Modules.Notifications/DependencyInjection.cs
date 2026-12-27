@@ -59,6 +59,7 @@ public static class DependencyInjection
         services.AddScoped<INotificationReminderService, NotificationReminderService>();
         services.AddScoped<INotificationPreferenceRepository, NotificationPreferenceRepository>();
         services.AddScoped<INotificationPreferenceService, NotificationPreferenceService>();
+        services.AddScoped<FoodLoop.SharedKernel.Contracts.IMatchingOfferAlertPublisher, MatchingOfferAlertService>();
 
         return services;
     }
