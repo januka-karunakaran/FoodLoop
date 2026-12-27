@@ -27,13 +27,13 @@ public sealed class OfferQuantityMetricsReadSource(OffersDbContext dbContext) : 
 
         if (fromUtc.HasValue)
         {
-            var start = fromUtc.Value;
+            var start = fromUtc.Value.ToUniversalTime();
             query = query.Where(o => (o.PublishedAtUtc ?? o.CreatedAtUtc) >= start);
         }
 
         if (toUtc.HasValue)
         {
-            var end = toUtc.Value;
+            var end = toUtc.Value.ToUniversalTime();
             query = query.Where(o => (o.PublishedAtUtc ?? o.CreatedAtUtc) < end);
         }
 

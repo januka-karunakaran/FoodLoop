@@ -33,6 +33,26 @@ public interface IReportingService
         DateTimeOffset? fromUtc,
         DateTimeOffset? toUtc,
         CancellationToken cancellationToken);
+
+    Task<Result<ImpactSummaryResponse>> GetDonorImpactSummaryAsync(
+        Guid donorOrganizationId,
+        Guid actorAccountId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken);
+
+    Task<Result<ImpactSummaryResponse>> GetRecipientImpactSummaryAsync(
+        Guid recipientOrganizationId,
+        Guid actorAccountId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken);
+
+    Task<Result<ImpactSummaryResponse>> GetPlatformImpactSummaryAsync(
+        Guid? donorOrganizationId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -42,7 +62,9 @@ public sealed class ReportingService(
     IDonorOrganizationGuard donorGuard,
     IRecipientOrganizationGuard recipientGuard,
     IDonationHistoryReadSource historyReadSource,
-    IQuantityMetricsReadSource quantityMetricsReadSource) : IReportingService
+    IQuantityMetricsReadSource quantityMetricsReadSource,
+    IOfferImpactReadSource offerImpactReadSource,
+    IClaimImpactReadSource claimImpactReadSource) : IReportingService
 {
     public const int MaxPageSize = 100;
 
@@ -159,6 +181,135 @@ public sealed class ReportingService(
             cancellationToken);
 
         return Result.Success(new QuantityMetricsResponse(null, fromUtc?.ToUniversalTime(), toUtc?.ToUniversalTime(), byUnit));
+    }
+
+    public async Task<Result<ImpactSummaryResponse>> GetDonorImpactSummaryAsync(
+        Guid donorOrganizationId,
+        Guid actorAccountId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken)
+    {
+        var dateError = ValidateDateRange(fromUtc, toUtc);
+        if (dateError is not null)
+        {
+            return Result.Failure<ImpactSummaryResponse>(dateError);
+        }
+
+        var access = await donorGuard.CheckDraftAccessAsync(donorOrganizationId, actorAccountId, cancellationToken);
+        if (access.Status == DonorOfferAccessStatus.OrganizationNotFound)
+        {
+            return Result.Failure<ImpactSummaryResponse>(
+                new Error("Reporting.OrganizationNotFound", access.FailureReason ?? "Donor organization was not found."));
+        }
+
+        if (access.Status != DonorOfferAccessStatus.Allowed)
+        {
+            return Result.Failure<ImpactSummaryResponse>(
+                new Error("Reporting.DonorAccessForbidden", access.FailureReason ?? "Actor is not authorized to view donor impact for this organization."));
+        }
+
+        var startUtc = fromUtc?.ToUniversalTime();
+        var endUtc = toUtc?.ToUniversalTime();
+
+        var offerCounts = await offerImpactReadSource.GetOfferImpactCountsAsync(donorOrganizationId, startUtc, endUtc, cancellationToken);
+        var claimCounts = await claimImpactReadSource.GetClaimImpactCountsAsync(donorOrganizationId, null, startUtc, endUtc, cancellationToken);
+        var byUnit = await quantityMetricsReadSource.GetQuantityMetricsAsync(donorOrganizationId, startUtc, endUtc, cancellationToken);
+
+        return Result.Success(new ImpactSummaryResponse(
+            donorOrganizationId,
+            "Donor",
+            startUtc,
+            endUtc,
+            new ImpactSummaryCountsDto(
+                offerCounts.TotalOffersPublished,
+                offerCounts.CompletedOffers,
+                claimCounts.TotalClaimsCreated,
+                claimCounts.CollectedClaims,
+                claimCounts.CancelledClaims,
+                claimCounts.ExpiredClaims),
+            byUnit));
+    }
+
+    public async Task<Result<ImpactSummaryResponse>> GetRecipientImpactSummaryAsync(
+        Guid recipientOrganizationId,
+        Guid actorAccountId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken)
+    {
+        var dateError = ValidateDateRange(fromUtc, toUtc);
+        if (dateError is not null)
+        {
+            return Result.Failure<ImpactSummaryResponse>(dateError);
+        }
+
+        var access = await recipientGuard.CheckDiscoveryAccessAsync(recipientOrganizationId, actorAccountId, cancellationToken);
+        if (access.Status == RecipientDiscoveryAccessStatus.OrganizationNotFound)
+        {
+            return Result.Failure<ImpactSummaryResponse>(
+                new Error("Reporting.OrganizationNotFound", access.FailureReason ?? "Recipient organization was not found."));
+        }
+
+        if (access.Status != RecipientDiscoveryAccessStatus.Allowed)
+        {
+            return Result.Failure<ImpactSummaryResponse>(
+                new Error("Reporting.RecipientAccessForbidden", access.FailureReason ?? "Actor is not authorized to view recipient impact for this organization."));
+        }
+
+        var startUtc = fromUtc?.ToUniversalTime();
+        var endUtc = toUtc?.ToUniversalTime();
+
+        var claimCounts = await claimImpactReadSource.GetClaimImpactCountsAsync(null, recipientOrganizationId, startUtc, endUtc, cancellationToken);
+        var byUnit = await claimImpactReadSource.GetRecipientQuantityMetricsAsync(recipientOrganizationId, startUtc, endUtc, cancellationToken);
+
+        return Result.Success(new ImpactSummaryResponse(
+            recipientOrganizationId,
+            "Recipient",
+            startUtc,
+            endUtc,
+            new ImpactSummaryCountsDto(
+                0,
+                0,
+                claimCounts.TotalClaimsCreated,
+                claimCounts.CollectedClaims,
+                claimCounts.CancelledClaims,
+                claimCounts.ExpiredClaims),
+            byUnit));
+    }
+
+    public async Task<Result<ImpactSummaryResponse>> GetPlatformImpactSummaryAsync(
+        Guid? donorOrganizationId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken)
+    {
+        var dateError = ValidateDateRange(fromUtc, toUtc);
+        if (dateError is not null)
+        {
+            return Result.Failure<ImpactSummaryResponse>(dateError);
+        }
+
+        var startUtc = fromUtc?.ToUniversalTime();
+        var endUtc = toUtc?.ToUniversalTime();
+
+        var offerCounts = await offerImpactReadSource.GetOfferImpactCountsAsync(donorOrganizationId, startUtc, endUtc, cancellationToken);
+        var claimCounts = await claimImpactReadSource.GetClaimImpactCountsAsync(donorOrganizationId, null, startUtc, endUtc, cancellationToken);
+        var byUnit = await quantityMetricsReadSource.GetQuantityMetricsAsync(donorOrganizationId, startUtc, endUtc, cancellationToken);
+
+        return Result.Success(new ImpactSummaryResponse(
+            donorOrganizationId,
+            donorOrganizationId.HasValue ? "Donor" : "Platform",
+            startUtc,
+            endUtc,
+            new ImpactSummaryCountsDto(
+                offerCounts.TotalOffersPublished,
+                offerCounts.CompletedOffers,
+                claimCounts.TotalClaimsCreated,
+                claimCounts.CollectedClaims,
+                claimCounts.CancelledClaims,
+                claimCounts.ExpiredClaims),
+            byUnit));
     }
 
     private static Error? ValidateDateRange(DateTimeOffset? fromUtc, DateTimeOffset? toUtc)

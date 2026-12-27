@@ -39,6 +39,24 @@ public sealed class ReportingQuantityMetricsTests
             => Task.FromResult(data);
     }
 
+    private sealed class StubOfferImpactReadSource : IOfferImpactReadSource
+    {
+        public Task<OfferImpactCountsDto> GetOfferImpactCountsAsync(
+            Guid? donorOrganizationId, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
+            => Task.FromResult(new OfferImpactCountsDto(0, 0));
+    }
+
+    private sealed class StubClaimImpactReadSource : IClaimImpactReadSource
+    {
+        public Task<ClaimImpactCountsDto> GetClaimImpactCountsAsync(
+            Guid? donorOrganizationId, Guid? recipientOrganizationId, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
+            => Task.FromResult(new ClaimImpactCountsDto(0, 0, 0, 0));
+
+        public Task<IReadOnlyList<UnitQuantityMetricsDto>> GetRecipientQuantityMetricsAsync(
+            Guid recipientOrganizationId, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyList<UnitQuantityMetricsDto>>([]);
+    }
+
     [Fact]
     public void AggregateByUnit_PartitionsQuantitiesWithoutDoubleCounting()
     {
@@ -83,7 +101,9 @@ public sealed class ReportingQuantityMetricsTests
             new StubDonorGuard(new DonorOfferAccessResult(DonorOfferAccessStatus.Allowed)),
             new StubRecipientGuard(),
             new StubHistoryReadSource(),
-            new StubQuantityReadSource([]));
+            new StubQuantityReadSource([]),
+            new StubOfferImpactReadSource(),
+            new StubClaimImpactReadSource());
 
         var now = DateTimeOffset.UtcNow;
         var result = await service.GetDonorQuantityMetricsAsync(Guid.NewGuid(), Guid.NewGuid(), now, now.AddHours(-1), CancellationToken.None);
@@ -99,7 +119,9 @@ public sealed class ReportingQuantityMetricsTests
             new StubDonorGuard(new DonorOfferAccessResult(DonorOfferAccessStatus.Forbidden, "Forbidden")),
             new StubRecipientGuard(),
             new StubHistoryReadSource(),
-            new StubQuantityReadSource([]));
+            new StubQuantityReadSource([]),
+            new StubOfferImpactReadSource(),
+            new StubClaimImpactReadSource());
 
         var result = await service.GetDonorQuantityMetricsAsync(Guid.NewGuid(), Guid.NewGuid(), null, null, CancellationToken.None);
 

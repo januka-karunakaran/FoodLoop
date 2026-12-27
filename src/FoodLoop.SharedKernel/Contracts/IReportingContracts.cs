@@ -74,3 +74,72 @@ public interface IQuantityMetricsReadSource
         DateTimeOffset? toUtc,
         CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// Offer-side counts for impact summary reporting.
+/// </summary>
+public sealed record OfferImpactCountsDto(
+    int TotalOffersPublished,
+    int CompletedOffers);
+
+/// <summary>
+/// Claim-side counts for impact summary reporting.
+/// </summary>
+public sealed record ClaimImpactCountsDto(
+    int TotalClaimsCreated,
+    int CollectedClaims,
+    int CancelledClaims,
+    int ExpiredClaims);
+
+/// <summary>
+/// Combined impact summary counts across offers and claims.
+/// </summary>
+public sealed record ImpactSummaryCountsDto(
+    int TotalOffersPublished,
+    int CompletedOffers,
+    int TotalClaimsCreated,
+    int CollectedClaims,
+    int CancelledClaims,
+    int ExpiredClaims);
+
+/// <summary>
+/// Scoped impact summary response with UTC boundary metadata and unit-grouped quantities.
+/// </summary>
+public sealed record ImpactSummaryResponse(
+    Guid? OrganizationId,
+    string Scope,
+    DateTimeOffset? FromUtc,
+    DateTimeOffset? ToUtc,
+    ImpactSummaryCountsDto Counts,
+    IReadOnlyList<UnitQuantityMetricsDto> QuantitiesByUnit);
+
+/// <summary>
+/// Cross-module read contract for offer-side impact counts.
+/// </summary>
+public interface IOfferImpactReadSource
+{
+    Task<OfferImpactCountsDto> GetOfferImpactCountsAsync(
+        Guid? donorOrganizationId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Cross-module read contract for claim-side impact counts and recipient unit quantities.
+/// </summary>
+public interface IClaimImpactReadSource
+{
+    Task<ClaimImpactCountsDto> GetClaimImpactCountsAsync(
+        Guid? donorOrganizationId,
+        Guid? recipientOrganizationId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<UnitQuantityMetricsDto>> GetRecipientQuantityMetricsAsync(
+        Guid recipientOrganizationId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken);
+}
