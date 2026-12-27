@@ -57,6 +57,8 @@ public static class DependencyInjection
         services.AddScoped<INotificationOutboxWorkerRepository, NotificationOutboxWorkerRepository>();
         services.AddScoped<INotificationOutboxWorkerService, NotificationOutboxWorkerService>();
         services.AddScoped<INotificationReminderService, NotificationReminderService>();
+        services.AddScoped<INotificationPreferenceRepository, NotificationPreferenceRepository>();
+        services.AddScoped<INotificationPreferenceService, NotificationPreferenceService>();
 
         return services;
     }
