@@ -143,3 +143,31 @@ public interface IClaimImpactReadSource
         DateTimeOffset? toUtc,
         CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// Unit-scoped impact estimate derived strictly from configured conversion methodology.
+/// </summary>
+public sealed record ImpactEstimateItemDto(
+    string Unit,
+    decimal CollectedQuantity,
+    bool IsEstimateAvailable,
+    decimal? EstimatedMeals,
+    decimal? EstimatedCo2Kg,
+    string EstimateLabel,
+    string? MethodologyName,
+    string? MethodologyVersion,
+    string? SourceReference);
+
+/// <summary>
+/// Impact estimate response with explicit methodology disclosure and non-measured disclaimer.
+/// </summary>
+public sealed record ImpactEstimatesResponse(
+    Guid? OrganizationId,
+    string Scope,
+    DateTimeOffset? FromUtc,
+    DateTimeOffset? ToUtc,
+    bool IsMethodologyConfigured,
+    string? MethodologyName,
+    string? MethodologyVersion,
+    string EstimateDisclaimer,
+    IReadOnlyList<ImpactEstimateItemDto> EstimatesByUnit);

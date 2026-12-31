@@ -53,6 +53,26 @@ public interface IReportingService
         DateTimeOffset? fromUtc,
         DateTimeOffset? toUtc,
         CancellationToken cancellationToken);
+
+    Task<Result<ImpactEstimatesResponse>> GetDonorImpactEstimatesAsync(
+        Guid donorOrganizationId,
+        Guid actorAccountId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken);
+
+    Task<Result<ImpactEstimatesResponse>> GetRecipientImpactEstimatesAsync(
+        Guid recipientOrganizationId,
+        Guid actorAccountId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken);
+
+    Task<Result<ImpactEstimatesResponse>> GetPlatformImpactEstimatesAsync(
+        Guid? donorOrganizationId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -64,7 +84,8 @@ public sealed class ReportingService(
     IDonationHistoryReadSource historyReadSource,
     IQuantityMetricsReadSource quantityMetricsReadSource,
     IOfferImpactReadSource offerImpactReadSource,
-    IClaimImpactReadSource claimImpactReadSource) : IReportingService
+    IClaimImpactReadSource claimImpactReadSource,
+    IImpactEstimateCalculator estimateCalculator) : IReportingService
 {
     public const int MaxPageSize = 100;
 
@@ -310,6 +331,56 @@ public sealed class ReportingService(
                 claimCounts.CancelledClaims,
                 claimCounts.ExpiredClaims),
             byUnit));
+    }
+
+    public async Task<Result<ImpactEstimatesResponse>> GetDonorImpactEstimatesAsync(
+        Guid donorOrganizationId,
+        Guid actorAccountId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken)
+    {
+        var summaryResult = await GetDonorImpactSummaryAsync(donorOrganizationId, actorAccountId, fromUtc, toUtc, cancellationToken);
+        if (summaryResult.IsFailure)
+        {
+            return Result.Failure<ImpactEstimatesResponse>(summaryResult.Error);
+        }
+
+        var s = summaryResult.Value;
+        return estimateCalculator.Calculate(s.OrganizationId, s.Scope, s.FromUtc, s.ToUtc, s.QuantitiesByUnit);
+    }
+
+    public async Task<Result<ImpactEstimatesResponse>> GetRecipientImpactEstimatesAsync(
+        Guid recipientOrganizationId,
+        Guid actorAccountId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken)
+    {
+        var summaryResult = await GetRecipientImpactSummaryAsync(recipientOrganizationId, actorAccountId, fromUtc, toUtc, cancellationToken);
+        if (summaryResult.IsFailure)
+        {
+            return Result.Failure<ImpactEstimatesResponse>(summaryResult.Error);
+        }
+
+        var s = summaryResult.Value;
+        return estimateCalculator.Calculate(s.OrganizationId, s.Scope, s.FromUtc, s.ToUtc, s.QuantitiesByUnit);
+    }
+
+    public async Task<Result<ImpactEstimatesResponse>> GetPlatformImpactEstimatesAsync(
+        Guid? donorOrganizationId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken)
+    {
+        var summaryResult = await GetPlatformImpactSummaryAsync(donorOrganizationId, fromUtc, toUtc, cancellationToken);
+        if (summaryResult.IsFailure)
+        {
+            return Result.Failure<ImpactEstimatesResponse>(summaryResult.Error);
+        }
+
+        var s = summaryResult.Value;
+        return estimateCalculator.Calculate(s.OrganizationId, s.Scope, s.FromUtc, s.ToUtc, s.QuantitiesByUnit);
     }
 
     private static Error? ValidateDateRange(DateTimeOffset? fromUtc, DateTimeOffset? toUtc)

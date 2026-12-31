@@ -1,6 +1,7 @@
 using FoodLoop.Modules.Offers.Application;
 using FoodLoop.Modules.Offers.Domain;
 using FoodLoop.Modules.Reporting.Application;
+using FoodLoop.Modules.Reporting.Options;
 using FoodLoop.SharedKernel;
 using FoodLoop.SharedKernel.Contracts;
 
@@ -103,7 +104,8 @@ public sealed class ReportingQuantityMetricsTests
             new StubHistoryReadSource(),
             new StubQuantityReadSource([]),
             new StubOfferImpactReadSource(),
-            new StubClaimImpactReadSource());
+            new StubClaimImpactReadSource(),
+            new ImpactEstimateCalculator(Microsoft.Extensions.Options.Options.Create(new ImpactEstimateOptions())));
 
         var now = DateTimeOffset.UtcNow;
         var result = await service.GetDonorQuantityMetricsAsync(Guid.NewGuid(), Guid.NewGuid(), now, now.AddHours(-1), CancellationToken.None);
@@ -121,7 +123,8 @@ public sealed class ReportingQuantityMetricsTests
             new StubHistoryReadSource(),
             new StubQuantityReadSource([]),
             new StubOfferImpactReadSource(),
-            new StubClaimImpactReadSource());
+            new StubClaimImpactReadSource(),
+            new ImpactEstimateCalculator(Microsoft.Extensions.Options.Options.Create(new ImpactEstimateOptions())));
 
         var result = await service.GetDonorQuantityMetricsAsync(Guid.NewGuid(), Guid.NewGuid(), null, null, CancellationToken.None);
 
