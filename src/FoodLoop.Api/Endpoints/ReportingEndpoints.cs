@@ -160,6 +160,68 @@ public static class ReportingEndpoints
                 return result.IsFailure ? MapReportingError(result.Error) : Results.Ok(result.Value);
             });
 
+        reports.MapGet("/organizations/{organizationId:guid}/donor-impact/estimates", async (
+                Guid organizationId,
+                DateTimeOffset? fromUtc,
+                DateTimeOffset? toUtc,
+                ClaimsPrincipal user,
+                IReportingService reportingService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await reportingService.GetDonorImpactEstimatesAsync(
+                    organizationId,
+                    accountId,
+                    fromUtc,
+                    toUtc,
+                    cancellationToken);
+
+                return result.IsFailure ? MapReportingError(result.Error) : Results.Ok(result.Value);
+            });
+
+        reports.MapGet("/organizations/{organizationId:guid}/recipient-impact/estimates", async (
+                Guid organizationId,
+                DateTimeOffset? fromUtc,
+                DateTimeOffset? toUtc,
+                ClaimsPrincipal user,
+                IReportingService reportingService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await reportingService.GetRecipientImpactEstimatesAsync(
+                    organizationId,
+                    accountId,
+                    fromUtc,
+                    toUtc,
+                    cancellationToken);
+
+                return result.IsFailure ? MapReportingError(result.Error) : Results.Ok(result.Value);
+            });
+
+        reports.MapGet("/admin/impact-summary/estimates", [Authorize(Roles = "Administrator")] async (
+                Guid? organizationId,
+                DateTimeOffset? fromUtc,
+                DateTimeOffset? toUtc,
+                IReportingService reportingService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await reportingService.GetPlatformImpactEstimatesAsync(
+                    organizationId,
+                    fromUtc,
+                    toUtc,
+                    cancellationToken);
+
+                return result.IsFailure ? MapReportingError(result.Error) : Results.Ok(result.Value);
+            });
+
         return v1;
     }
 
@@ -172,7 +234,7 @@ public static class ReportingEndpoints
     private static IResult MapReportingError(Error error) =>
         error.Code switch
         {
-            "Reporting.InvalidPage" or "Reporting.InvalidPageSize" or "Reporting.InvalidDateRange" => Results.BadRequest(new { error.Code, error.Message }),
+            "Reporting.InvalidPage" or "Reporting.InvalidPageSize" or "Reporting.InvalidDateRange" or "Reporting.InvalidEstimateMethodology" => Results.BadRequest(new { error.Code, error.Message }),
             "Reporting.OrganizationNotFound" => Results.NotFound(new { error.Code, error.Message }),
             "Reporting.DonorAccessForbidden" or "Reporting.RecipientAccessForbidden" => Results.Json(new { error.Code, error.Message }, statusCode: StatusCodes.Status403Forbidden),
             _ => Results.Problem(error.Message, statusCode: StatusCodes.Status500InternalServerError)

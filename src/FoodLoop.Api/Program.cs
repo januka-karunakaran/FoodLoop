@@ -85,6 +85,8 @@ builder.Services.AddNotificationsModule(
     databaseOptions.MaxPoolSize,
     databaseOptions.CommandTimeoutSeconds);
 builder.Services.AddReportingModule();
+builder.Services.AddOptions<FoodLoop.Modules.Reporting.Options.ImpactEstimateOptions>()
+    .BindConfiguration(FoodLoop.Modules.Reporting.Options.ImpactEstimateOptions.SectionName);
 builder.Services.AddOptions<FoodLoop.Modules.Safety.Options.SafetyValidationOptions>()
     .BindConfiguration(FoodLoop.Modules.Safety.Options.SafetyValidationOptions.SectionName)
     .ValidateDataAnnotations()

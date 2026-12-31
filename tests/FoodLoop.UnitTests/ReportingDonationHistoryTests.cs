@@ -1,4 +1,5 @@
 using FoodLoop.Modules.Reporting.Application;
+using FoodLoop.Modules.Reporting.Options;
 using FoodLoop.SharedKernel;
 using FoodLoop.SharedKernel.Contracts;
 
@@ -94,7 +95,8 @@ public sealed class ReportingDonationHistoryTests
             new StubDonationHistoryReadSource(empty, empty),
             new StubQuantityMetricsReadSource(),
             new StubOfferImpactReadSource(),
-            new StubClaimImpactReadSource());
+            new StubClaimImpactReadSource(),
+            new ImpactEstimateCalculator(Microsoft.Extensions.Options.Options.Create(new ImpactEstimateOptions())));
 
         var result = await service.GetDonorHistoryAsync(Guid.NewGuid(), Guid.NewGuid(), page, pageSize, CancellationToken.None);
 
@@ -112,7 +114,8 @@ public sealed class ReportingDonationHistoryTests
             new StubDonationHistoryReadSource(empty, empty),
             new StubQuantityMetricsReadSource(),
             new StubOfferImpactReadSource(),
-            new StubClaimImpactReadSource());
+            new StubClaimImpactReadSource(),
+            new ImpactEstimateCalculator(Microsoft.Extensions.Options.Options.Create(new ImpactEstimateOptions())));
 
         var result = await service.GetDonorHistoryAsync(Guid.NewGuid(), Guid.NewGuid(), 1, 20, CancellationToken.None);
 
@@ -130,7 +133,8 @@ public sealed class ReportingDonationHistoryTests
             new StubDonationHistoryReadSource(empty, empty),
             new StubQuantityMetricsReadSource(),
             new StubOfferImpactReadSource(),
-            new StubClaimImpactReadSource());
+            new StubClaimImpactReadSource(),
+            new ImpactEstimateCalculator(Microsoft.Extensions.Options.Options.Create(new ImpactEstimateOptions())));
 
         var result = await service.GetRecipientHistoryAsync(Guid.NewGuid(), Guid.NewGuid(), 1, 20, CancellationToken.None);
 
@@ -160,7 +164,8 @@ public sealed class ReportingDonationHistoryTests
             readSource,
             new StubQuantityMetricsReadSource(),
             new StubOfferImpactReadSource(),
-            new StubClaimImpactReadSource());
+            new StubClaimImpactReadSource(),
+            new ImpactEstimateCalculator(Microsoft.Extensions.Options.Options.Create(new ImpactEstimateOptions())));
 
         var donorResult = await service.GetDonorHistoryAsync(donorId, Guid.NewGuid(), 2, 10, CancellationToken.None);
         var recipientResult = await service.GetRecipientHistoryAsync(recipientId, Guid.NewGuid(), 1, 25, CancellationToken.None);

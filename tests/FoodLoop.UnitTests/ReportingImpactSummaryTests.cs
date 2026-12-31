@@ -1,4 +1,5 @@
 using FoodLoop.Modules.Reporting.Application;
+using FoodLoop.Modules.Reporting.Options;
 using FoodLoop.SharedKernel.Contracts;
 
 namespace FoodLoop.UnitTests;
@@ -90,7 +91,8 @@ public sealed class ReportingImpactSummaryTests
             new StubHistoryReadSource(),
             qtySource,
             offerSource,
-            claimSource);
+            claimSource,
+            new ImpactEstimateCalculator(Microsoft.Extensions.Options.Options.Create(new ImpactEstimateOptions())));
 
         var offsetPlus530 = new DateTimeOffset(2026, 12, 27, 5, 30, 0, TimeSpan.FromMinutes(330)); // 00:00:00Z
         var endPlus530 = new DateTimeOffset(2026, 12, 28, 5, 30, 0, TimeSpan.FromMinutes(330));   // 2026-12-28T00:00:00Z
@@ -116,7 +118,8 @@ public sealed class ReportingImpactSummaryTests
             new StubHistoryReadSource(),
             new CapturingQuantityReadSource(),
             new CapturingOfferImpactReadSource(),
-            new CapturingClaimImpactReadSource());
+            new CapturingClaimImpactReadSource(),
+            new ImpactEstimateCalculator(Microsoft.Extensions.Options.Options.Create(new ImpactEstimateOptions())));
 
         var forbiddenResult = await service.GetRecipientImpactSummaryAsync(Guid.NewGuid(), Guid.NewGuid(), null, null, CancellationToken.None);
         Assert.True(forbiddenResult.IsFailure);
@@ -128,7 +131,8 @@ public sealed class ReportingImpactSummaryTests
             new StubHistoryReadSource(),
             new CapturingQuantityReadSource(),
             new CapturingOfferImpactReadSource(),
-            new CapturingClaimImpactReadSource());
+            new CapturingClaimImpactReadSource(),
+            new ImpactEstimateCalculator(Microsoft.Extensions.Options.Options.Create(new ImpactEstimateOptions())));
 
         var okResult = await allowedService.GetRecipientImpactSummaryAsync(Guid.NewGuid(), Guid.NewGuid(), null, null, CancellationToken.None);
         Assert.True(okResult.IsSuccess);
