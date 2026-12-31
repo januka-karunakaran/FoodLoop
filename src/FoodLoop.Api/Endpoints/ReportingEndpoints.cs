@@ -98,6 +98,68 @@ public static class ReportingEndpoints
                 return result.IsFailure ? MapReportingError(result.Error) : Results.Ok(result.Value);
             });
 
+        reports.MapGet("/organizations/{organizationId:guid}/donor-impact", async (
+                Guid organizationId,
+                DateTimeOffset? fromUtc,
+                DateTimeOffset? toUtc,
+                ClaimsPrincipal user,
+                IReportingService reportingService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await reportingService.GetDonorImpactSummaryAsync(
+                    organizationId,
+                    accountId,
+                    fromUtc,
+                    toUtc,
+                    cancellationToken);
+
+                return result.IsFailure ? MapReportingError(result.Error) : Results.Ok(result.Value);
+            });
+
+        reports.MapGet("/organizations/{organizationId:guid}/recipient-impact", async (
+                Guid organizationId,
+                DateTimeOffset? fromUtc,
+                DateTimeOffset? toUtc,
+                ClaimsPrincipal user,
+                IReportingService reportingService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await reportingService.GetRecipientImpactSummaryAsync(
+                    organizationId,
+                    accountId,
+                    fromUtc,
+                    toUtc,
+                    cancellationToken);
+
+                return result.IsFailure ? MapReportingError(result.Error) : Results.Ok(result.Value);
+            });
+
+        reports.MapGet("/admin/impact-summary", [Authorize(Roles = "Administrator")] async (
+                Guid? organizationId,
+                DateTimeOffset? fromUtc,
+                DateTimeOffset? toUtc,
+                IReportingService reportingService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await reportingService.GetPlatformImpactSummaryAsync(
+                    organizationId,
+                    fromUtc,
+                    toUtc,
+                    cancellationToken);
+
+                return result.IsFailure ? MapReportingError(result.Error) : Results.Ok(result.Value);
+            });
+
         return v1;
     }
 

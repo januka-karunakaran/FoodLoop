@@ -62,6 +62,24 @@ public sealed class ReportingDonationHistoryTests
             => Task.FromResult<IReadOnlyList<UnitQuantityMetricsDto>>([]);
     }
 
+    private sealed class StubOfferImpactReadSource : IOfferImpactReadSource
+    {
+        public Task<OfferImpactCountsDto> GetOfferImpactCountsAsync(
+            Guid? donorOrganizationId, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
+            => Task.FromResult(new OfferImpactCountsDto(0, 0));
+    }
+
+    private sealed class StubClaimImpactReadSource : IClaimImpactReadSource
+    {
+        public Task<ClaimImpactCountsDto> GetClaimImpactCountsAsync(
+            Guid? donorOrganizationId, Guid? recipientOrganizationId, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
+            => Task.FromResult(new ClaimImpactCountsDto(0, 0, 0, 0));
+
+        public Task<IReadOnlyList<UnitQuantityMetricsDto>> GetRecipientQuantityMetricsAsync(
+            Guid recipientOrganizationId, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyList<UnitQuantityMetricsDto>>([]);
+    }
+
     [Theory]
     [InlineData(0, 20)]
     [InlineData(-1, 20)]
@@ -74,7 +92,9 @@ public sealed class ReportingDonationHistoryTests
             new StubDonorGuard(new DonorOfferAccessResult(DonorOfferAccessStatus.Allowed)),
             new StubRecipientGuard(new RecipientDiscoveryAccessResult(RecipientDiscoveryAccessStatus.Allowed)),
             new StubDonationHistoryReadSource(empty, empty),
-            new StubQuantityMetricsReadSource());
+            new StubQuantityMetricsReadSource(),
+            new StubOfferImpactReadSource(),
+            new StubClaimImpactReadSource());
 
         var result = await service.GetDonorHistoryAsync(Guid.NewGuid(), Guid.NewGuid(), page, pageSize, CancellationToken.None);
 
@@ -90,7 +110,9 @@ public sealed class ReportingDonationHistoryTests
             new StubDonorGuard(new DonorOfferAccessResult(DonorOfferAccessStatus.Forbidden, "Not a member.")),
             new StubRecipientGuard(new RecipientDiscoveryAccessResult(RecipientDiscoveryAccessStatus.Allowed)),
             new StubDonationHistoryReadSource(empty, empty),
-            new StubQuantityMetricsReadSource());
+            new StubQuantityMetricsReadSource(),
+            new StubOfferImpactReadSource(),
+            new StubClaimImpactReadSource());
 
         var result = await service.GetDonorHistoryAsync(Guid.NewGuid(), Guid.NewGuid(), 1, 20, CancellationToken.None);
 
@@ -106,7 +128,9 @@ public sealed class ReportingDonationHistoryTests
             new StubDonorGuard(new DonorOfferAccessResult(DonorOfferAccessStatus.Allowed)),
             new StubRecipientGuard(new RecipientDiscoveryAccessResult(RecipientDiscoveryAccessStatus.OrganizationNotFound, "Missing.")),
             new StubDonationHistoryReadSource(empty, empty),
-            new StubQuantityMetricsReadSource());
+            new StubQuantityMetricsReadSource(),
+            new StubOfferImpactReadSource(),
+            new StubClaimImpactReadSource());
 
         var result = await service.GetRecipientHistoryAsync(Guid.NewGuid(), Guid.NewGuid(), 1, 20, CancellationToken.None);
 
@@ -134,7 +158,9 @@ public sealed class ReportingDonationHistoryTests
             new StubDonorGuard(new DonorOfferAccessResult(DonorOfferAccessStatus.Allowed)),
             new StubRecipientGuard(new RecipientDiscoveryAccessResult(RecipientDiscoveryAccessStatus.Allowed)),
             readSource,
-            new StubQuantityMetricsReadSource());
+            new StubQuantityMetricsReadSource(),
+            new StubOfferImpactReadSource(),
+            new StubClaimImpactReadSource());
 
         var donorResult = await service.GetDonorHistoryAsync(donorId, Guid.NewGuid(), 2, 10, CancellationToken.None);
         var recipientResult = await service.GetRecipientHistoryAsync(recipientId, Guid.NewGuid(), 1, 25, CancellationToken.None);

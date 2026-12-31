@@ -49,6 +49,7 @@ public static class DependencyInjection
         services.AddScoped<FoodLoop.SharedKernel.Contracts.IOfferIssueContextReader, OfferIssueContextReader>();
         services.AddScoped<FoodLoop.SharedKernel.Contracts.IOfferModerationActionService, OfferModerationActionService>();
         services.AddScoped<IQuantityMetricsReadSource, OfferQuantityMetricsReadSource>();
+        services.AddScoped<IOfferImpactReadSource, OfferImpactReadSource>();
         services.AddScoped<IOfferExpiryService, OfferExpiryService>();
         services.AddOptions<OfferPhotoUploadOptions>();
         services.AddScoped<IOfferPhotoService, OfferPhotoService>();
