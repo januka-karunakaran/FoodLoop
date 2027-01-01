@@ -68,6 +68,10 @@ public sealed class ReportingDonationHistoryTests
         public Task<OfferImpactCountsDto> GetOfferImpactCountsAsync(
             Guid? donorOrganizationId, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
             => Task.FromResult(new OfferImpactCountsDto(0, 0));
+
+        public Task<IReadOnlyDictionary<Guid, DateTimeOffset>> GetPublishedOfferTimestampsAsync(
+            Guid? donorOrganizationId, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyDictionary<Guid, DateTimeOffset>>(new Dictionary<Guid, DateTimeOffset>());
     }
 
     private sealed class StubClaimImpactReadSource : IClaimImpactReadSource
@@ -79,6 +83,14 @@ public sealed class ReportingDonationHistoryTests
         public Task<IReadOnlyList<UnitQuantityMetricsDto>> GetRecipientQuantityMetricsAsync(
             Guid recipientOrganizationId, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
             => Task.FromResult<IReadOnlyList<UnitQuantityMetricsDto>>([]);
+
+        public Task<CollectionDeadlineMetricsDto> GetCollectionDeadlineMetricsAsync(
+            Guid? donorOrganizationId, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
+            => Task.FromResult(new CollectionDeadlineMetricsDto(0, 0, 0, null));
+
+        public Task<IReadOnlyDictionary<Guid, DateTimeOffset>> GetFirstClaimTimestampsByOfferAsync(
+            IReadOnlyCollection<Guid> offerIds, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyDictionary<Guid, DateTimeOffset>>(new Dictionary<Guid, DateTimeOffset>());
     }
 
     [Theory]

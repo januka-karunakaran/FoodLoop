@@ -42,4 +42,38 @@ public sealed class OfferImpactReadSource(OffersDbContext dbContext) : IOfferImp
 
         return new OfferImpactCountsDto(totalPublished, completed);
     }
+
+    public async Task<IReadOnlyDictionary<Guid, DateTimeOffset>> GetPublishedOfferTimestampsAsync(
+        Guid? donorOrganizationId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken)
+    {
+        var query = dbContext.FoodOffers
+            .AsNoTracking()
+            .Where(o => o.Status != FoodOfferStatus.Draft);
+
+        if (donorOrganizationId.HasValue)
+        {
+            query = query.Where(o => o.DonorOrganizationId == donorOrganizationId.Value);
+        }
+
+        if (fromUtc.HasValue)
+        {
+            var start = fromUtc.Value.ToUniversalTime();
+            query = query.Where(o => (o.PublishedAtUtc ?? o.CreatedAtUtc) >= start);
+        }
+
+        if (toUtc.HasValue)
+        {
+            var end = toUtc.Value.ToUniversalTime();
+            query = query.Where(o => (o.PublishedAtUtc ?? o.CreatedAtUtc) < end);
+        }
+
+        var rows = await query
+            .Select(o => new { o.Id, PublishedAt = o.PublishedAtUtc ?? o.CreatedAtUtc })
+            .ToListAsync(cancellationToken);
+
+        return rows.ToDictionary(r => r.Id, r => r.PublishedAt);
+    }
 }

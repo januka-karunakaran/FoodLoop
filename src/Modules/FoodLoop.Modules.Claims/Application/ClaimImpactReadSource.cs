@@ -81,6 +81,51 @@ public sealed class ClaimImpactReadSource(ClaimsDbContext dbContext) : IClaimImp
             .ToList();
     }
 
+    public async Task<CollectionDeadlineMetricsDto> GetCollectionDeadlineMetricsAsync(
+        Guid? donorOrganizationId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken)
+    {
+        var query = ApplyFilters(dbContext.Claims.AsNoTracking(), donorOrganizationId, null, fromUtc, toUtc)
+            .Where(c => c.Status == ClaimStatus.Collected && c.CollectedAtUtc.HasValue);
+
+        var rows = await query
+            .Select(c => new { CollectedAt = c.CollectedAtUtc!.Value, c.PickupDeadlineUtc })
+            .ToListAsync(cancellationToken);
+
+        var collectedCount = rows.Count;
+        if (collectedCount == 0)
+        {
+            return new CollectionDeadlineMetricsDto(0, 0, 0, null);
+        }
+
+        var onTime = rows.Count(r => r.CollectedAt <= r.PickupDeadlineUtc);
+        var late = collectedCount - onTime;
+        var rate = decimal.Round((decimal)onTime / collectedCount, 4);
+
+        return new CollectionDeadlineMetricsDto(collectedCount, onTime, late, rate);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, DateTimeOffset>> GetFirstClaimTimestampsByOfferAsync(
+        IReadOnlyCollection<Guid> offerIds,
+        CancellationToken cancellationToken)
+    {
+        if (offerIds.Count == 0)
+        {
+            return new Dictionary<Guid, DateTimeOffset>();
+        }
+
+        var rows = await dbContext.Claims
+            .AsNoTracking()
+            .Where(c => offerIds.Contains(c.OfferId))
+            .GroupBy(c => c.OfferId)
+            .Select(g => new { OfferId = g.Key, FirstClaimAt = g.Min(c => c.CreatedAtUtc) })
+            .ToListAsync(cancellationToken);
+
+        return rows.ToDictionary(r => r.OfferId, r => r.FirstClaimAt);
+    }
+
     private static IQueryable<Claim> ApplyFilters(
         IQueryable<Claim> query,
         Guid? donorOrganizationId,
