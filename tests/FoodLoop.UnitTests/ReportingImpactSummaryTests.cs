@@ -56,6 +56,10 @@ public sealed class ReportingImpactSummaryTests
             CapturedToUtc = toUtc;
             return Task.FromResult(new OfferImpactCountsDto(5, 3));
         }
+
+        public Task<IReadOnlyDictionary<Guid, DateTimeOffset>> GetPublishedOfferTimestampsAsync(
+            Guid? donorOrganizationId, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyDictionary<Guid, DateTimeOffset>>(new Dictionary<Guid, DateTimeOffset>());
     }
 
     private sealed class CapturingClaimImpactReadSource : IClaimImpactReadSource
@@ -76,6 +80,14 @@ public sealed class ReportingImpactSummaryTests
             => Task.FromResult<IReadOnlyList<UnitQuantityMetricsDto>>([
                 new UnitQuantityMetricsDto("Kilogram", 12m, 0m, 2m, 8m, 1m, 1m)
             ]);
+
+        public Task<CollectionDeadlineMetricsDto> GetCollectionDeadlineMetricsAsync(
+            Guid? donorOrganizationId, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
+            => Task.FromResult(new CollectionDeadlineMetricsDto(0, 0, 0, null));
+
+        public Task<IReadOnlyDictionary<Guid, DateTimeOffset>> GetFirstClaimTimestampsByOfferAsync(
+            IReadOnlyCollection<Guid> offerIds, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyDictionary<Guid, DateTimeOffset>>(new Dictionary<Guid, DateTimeOffset>());
     }
 
     [Fact]

@@ -73,6 +73,19 @@ public interface IReportingService
         DateTimeOffset? fromUtc,
         DateTimeOffset? toUtc,
         CancellationToken cancellationToken);
+
+    Task<Result<TimelinessMetricsResponse>> GetDonorTimelinessMetricsAsync(
+        Guid donorOrganizationId,
+        Guid actorAccountId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken);
+
+    Task<Result<TimelinessMetricsResponse>> GetPlatformTimelinessMetricsAsync(
+        Guid? donorOrganizationId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -381,6 +394,122 @@ public sealed class ReportingService(
 
         var s = summaryResult.Value;
         return estimateCalculator.Calculate(s.OrganizationId, s.Scope, s.FromUtc, s.ToUtc, s.QuantitiesByUnit);
+    }
+
+    public async Task<Result<TimelinessMetricsResponse>> GetDonorTimelinessMetricsAsync(
+        Guid donorOrganizationId,
+        Guid actorAccountId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken)
+    {
+        var dateError = ValidateDateRange(fromUtc, toUtc);
+        if (dateError is not null)
+        {
+            return Result.Failure<TimelinessMetricsResponse>(dateError);
+        }
+
+        var access = await donorGuard.CheckDraftAccessAsync(donorOrganizationId, actorAccountId, cancellationToken);
+        if (access.Status == DonorOfferAccessStatus.OrganizationNotFound)
+        {
+            return Result.Failure<TimelinessMetricsResponse>(
+                new Error("Reporting.OrganizationNotFound", access.FailureReason ?? "Donor organization was not found."));
+        }
+
+        if (access.Status != DonorOfferAccessStatus.Allowed)
+        {
+            return Result.Failure<TimelinessMetricsResponse>(
+                new Error("Reporting.DonorAccessForbidden", access.FailureReason ?? "Actor is not authorized to view timeliness metrics for this organization."));
+        }
+
+        return Result.Success(await BuildTimelinessResponseAsync(donorOrganizationId, "Donor", fromUtc, toUtc, cancellationToken));
+    }
+
+    public async Task<Result<TimelinessMetricsResponse>> GetPlatformTimelinessMetricsAsync(
+        Guid? donorOrganizationId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken)
+    {
+        var dateError = ValidateDateRange(fromUtc, toUtc);
+        if (dateError is not null)
+        {
+            return Result.Failure<TimelinessMetricsResponse>(dateError);
+        }
+
+        return Result.Success(await BuildTimelinessResponseAsync(
+            donorOrganizationId,
+            donorOrganizationId.HasValue ? "Donor" : "Platform",
+            fromUtc,
+            toUtc,
+            cancellationToken));
+    }
+
+    private async Task<TimelinessMetricsResponse> BuildTimelinessResponseAsync(
+        Guid? donorOrganizationId,
+        string scope,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken)
+    {
+        var startUtc = fromUtc?.ToUniversalTime();
+        var endUtc = toUtc?.ToUniversalTime();
+
+        var collectionMetrics = await claimImpactReadSource.GetCollectionDeadlineMetricsAsync(
+            donorOrganizationId, startUtc, endUtc, cancellationToken);
+
+        var publishedOffers = await offerImpactReadSource.GetPublishedOfferTimestampsAsync(
+            donorOrganizationId, startUtc, endUtc, cancellationToken);
+
+        var firstClaims = await claimImpactReadSource.GetFirstClaimTimestampsByOfferAsync(
+            publishedOffers.Keys.ToList(), cancellationToken);
+
+        var timeToFirstClaim = ComputeTimeToFirstClaim(publishedOffers, firstClaims);
+
+        return new TimelinessMetricsResponse(
+            donorOrganizationId,
+            scope,
+            startUtc,
+            endUtc,
+            collectionMetrics,
+            timeToFirstClaim);
+    }
+
+    public static TimeToFirstClaimMetricsDto ComputeTimeToFirstClaim(
+        IReadOnlyDictionary<Guid, DateTimeOffset> publishedOffers,
+        IReadOnlyDictionary<Guid, DateTimeOffset> firstClaimsByOffer)
+    {
+        var publishedCount = publishedOffers.Count;
+        if (publishedCount == 0)
+        {
+            return new TimeToFirstClaimMetricsDto(0, 0, 0, null, null, null, null);
+        }
+
+        var durations = new List<double>();
+        foreach (var (offerId, publishedAt) in publishedOffers)
+        {
+            if (firstClaimsByOffer.TryGetValue(offerId, out var firstClaimAt))
+            {
+                durations.Add(Math.Max(0d, (firstClaimAt - publishedAt).TotalSeconds));
+            }
+        }
+
+        var withClaims = durations.Count;
+        var withoutClaims = publishedCount - withClaims;
+        if (withClaims == 0)
+        {
+            return new TimeToFirstClaimMetricsDto(publishedCount, 0, withoutClaims, null, null, null, null);
+        }
+
+        durations.Sort();
+        var avg = Math.Round(durations.Average(), 2);
+        var median = withClaims % 2 == 1
+            ? Math.Round(durations[withClaims / 2], 2)
+            : Math.Round((durations[(withClaims / 2) - 1] + durations[withClaims / 2]) / 2d, 2);
+        var min = Math.Round(durations[0], 2);
+        var max = Math.Round(durations[^1], 2);
+
+        return new TimeToFirstClaimMetricsDto(publishedCount, withClaims, withoutClaims, avg, median, min, max);
     }
 
     private static Error? ValidateDateRange(DateTimeOffset? fromUtc, DateTimeOffset? toUtc)

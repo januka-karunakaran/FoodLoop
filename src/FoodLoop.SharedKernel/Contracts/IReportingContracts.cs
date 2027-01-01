@@ -123,6 +123,12 @@ public interface IOfferImpactReadSource
         DateTimeOffset? fromUtc,
         DateTimeOffset? toUtc,
         CancellationToken cancellationToken);
+
+    Task<IReadOnlyDictionary<Guid, DateTimeOffset>> GetPublishedOfferTimestampsAsync(
+        Guid? donorOrganizationId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -142,7 +148,49 @@ public interface IClaimImpactReadSource
         DateTimeOffset? fromUtc,
         DateTimeOffset? toUtc,
         CancellationToken cancellationToken);
+
+    Task<CollectionDeadlineMetricsDto> GetCollectionDeadlineMetricsAsync(
+        Guid? donorOrganizationId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken);
+
+    Task<IReadOnlyDictionary<Guid, DateTimeOffset>> GetFirstClaimTimestampsByOfferAsync(
+        IReadOnlyCollection<Guid> offerIds,
+        CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// Collection-before-deadline metrics with null rate when no collected claims exist.
+/// </summary>
+public sealed record CollectionDeadlineMetricsDto(
+    int CollectedCount,
+    int CollectedOnTimeCount,
+    int CollectedLateCount,
+    decimal? CollectionBeforeDeadlineRate);
+
+/// <summary>
+/// Time-to-first-claim distribution metrics in seconds across published offers.
+/// </summary>
+public sealed record TimeToFirstClaimMetricsDto(
+    int PublishedOfferCount,
+    int OffersWithClaimsCount,
+    int OffersWithoutClaimsCount,
+    double? AverageSeconds,
+    double? MedianSeconds,
+    double? MinSeconds,
+    double? MaxSeconds);
+
+/// <summary>
+/// Scoped timeliness metrics response.
+/// </summary>
+public sealed record TimelinessMetricsResponse(
+    Guid? OrganizationId,
+    string Scope,
+    DateTimeOffset? FromUtc,
+    DateTimeOffset? ToUtc,
+    CollectionDeadlineMetricsDto CollectionBeforeDeadline,
+    TimeToFirstClaimMetricsDto TimeToFirstClaim);
 
 /// <summary>
 /// Unit-scoped impact estimate derived strictly from configured conversion methodology.
