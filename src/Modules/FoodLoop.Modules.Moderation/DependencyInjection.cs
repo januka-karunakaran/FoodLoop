@@ -40,6 +40,7 @@ public static class DependencyInjection
         services.AddScoped<IIssueReportingService, IssueReportingService>();
         services.AddScoped<IPlatformPolicyRepository, PlatformPolicyRepository>();
         services.AddScoped<IPlatformPolicyService, PlatformPolicyService>();
+        services.AddScoped<FoodLoop.SharedKernel.Contracts.IModerationMetricsReadSource, ModerationMetricsReadSource>();
         return services;
     }
 }
