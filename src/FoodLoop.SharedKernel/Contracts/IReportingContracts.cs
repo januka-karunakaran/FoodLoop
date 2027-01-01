@@ -158,7 +158,61 @@ public interface IClaimImpactReadSource
     Task<IReadOnlyDictionary<Guid, DateTimeOffset>> GetFirstClaimTimestampsByOfferAsync(
         IReadOnlyCollection<Guid> offerIds,
         CancellationToken cancellationToken);
+
+    Task<CancellationAndNoShowMetricsDto> GetCancellationAndNoShowMetricsAsync(
+        Guid? donorOrganizationId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// Cross-module read contract for safety and handover issue resolution metrics.
+/// </summary>
+public interface IModerationMetricsReadSource
+{
+    Task<SafetyReportResolutionMetricsDto> GetSafetyReportResolutionMetricsAsync(
+        Guid? targetOrganizationId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Cancellation and no-show metrics with explicitly documented denominators.
+/// </summary>
+public sealed record CancellationAndNoShowMetricsDto(
+    int TotalClaims,
+    int CancelledByDonorCount,
+    int CancelledByRecipientCount,
+    int RejectedCount,
+    int ExpiredNoShowCount,
+    decimal? CancellationRate,
+    decimal? NoShowRate,
+    string CancellationDenominator,
+    string NoShowDenominator);
+
+/// <summary>
+/// Safety/handover issue report resolution metrics with explicitly documented denominator.
+/// </summary>
+public sealed record SafetyReportResolutionMetricsDto(
+    int TotalIssuesReported,
+    int ResolvedIssuesCount,
+    int OpenOrInProgressIssuesCount,
+    decimal? ResolutionRate,
+    double? AverageResolutionHours,
+    string ResolutionDenominator);
+
+/// <summary>
+/// Scoped reliability and safety resolution metrics response.
+/// </summary>
+public sealed record ReliabilityMetricsResponse(
+    Guid? OrganizationId,
+    string Scope,
+    DateTimeOffset? FromUtc,
+    DateTimeOffset? ToUtc,
+    CancellationAndNoShowMetricsDto CancellationAndNoShow,
+    SafetyReportResolutionMetricsDto SafetyReportResolution);
 
 /// <summary>
 /// Collection-before-deadline metrics with null rate when no collected claims exist.

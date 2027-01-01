@@ -86,6 +86,19 @@ public interface IReportingService
         DateTimeOffset? fromUtc,
         DateTimeOffset? toUtc,
         CancellationToken cancellationToken);
+
+    Task<Result<ReliabilityMetricsResponse>> GetDonorReliabilityMetricsAsync(
+        Guid donorOrganizationId,
+        Guid actorAccountId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken);
+
+    Task<Result<ReliabilityMetricsResponse>> GetPlatformReliabilityMetricsAsync(
+        Guid? donorOrganizationId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -98,6 +111,7 @@ public sealed class ReportingService(
     IQuantityMetricsReadSource quantityMetricsReadSource,
     IOfferImpactReadSource offerImpactReadSource,
     IClaimImpactReadSource claimImpactReadSource,
+    IModerationMetricsReadSource moderationMetricsReadSource,
     IImpactEstimateCalculator estimateCalculator) : IReportingService
 {
     public const int MaxPageSize = 100;
@@ -510,6 +524,80 @@ public sealed class ReportingService(
         var max = Math.Round(durations[^1], 2);
 
         return new TimeToFirstClaimMetricsDto(publishedCount, withClaims, withoutClaims, avg, median, min, max);
+    }
+
+    public async Task<Result<ReliabilityMetricsResponse>> GetDonorReliabilityMetricsAsync(
+        Guid donorOrganizationId,
+        Guid actorAccountId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken)
+    {
+        var dateError = ValidateDateRange(fromUtc, toUtc);
+        if (dateError is not null)
+        {
+            return Result.Failure<ReliabilityMetricsResponse>(dateError);
+        }
+
+        var access = await donorGuard.CheckDraftAccessAsync(donorOrganizationId, actorAccountId, cancellationToken);
+        if (access.Status == DonorOfferAccessStatus.OrganizationNotFound)
+        {
+            return Result.Failure<ReliabilityMetricsResponse>(
+                new Error("Reporting.OrganizationNotFound", access.FailureReason ?? "Donor organization was not found."));
+        }
+
+        if (access.Status != DonorOfferAccessStatus.Allowed)
+        {
+            return Result.Failure<ReliabilityMetricsResponse>(
+                new Error("Reporting.DonorAccessForbidden", access.FailureReason ?? "Actor is not authorized to view reliability metrics for this organization."));
+        }
+
+        return Result.Success(await BuildReliabilityResponseAsync(donorOrganizationId, "Donor", fromUtc, toUtc, cancellationToken));
+    }
+
+    public async Task<Result<ReliabilityMetricsResponse>> GetPlatformReliabilityMetricsAsync(
+        Guid? donorOrganizationId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken)
+    {
+        var dateError = ValidateDateRange(fromUtc, toUtc);
+        if (dateError is not null)
+        {
+            return Result.Failure<ReliabilityMetricsResponse>(dateError);
+        }
+
+        return Result.Success(await BuildReliabilityResponseAsync(
+            donorOrganizationId,
+            donorOrganizationId.HasValue ? "Donor" : "Platform",
+            fromUtc,
+            toUtc,
+            cancellationToken));
+    }
+
+    private async Task<ReliabilityMetricsResponse> BuildReliabilityResponseAsync(
+        Guid? donorOrganizationId,
+        string scope,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken)
+    {
+        var startUtc = fromUtc?.ToUniversalTime();
+        var endUtc = toUtc?.ToUniversalTime();
+
+        var cancellationAndNoShow = await claimImpactReadSource.GetCancellationAndNoShowMetricsAsync(
+            donorOrganizationId, startUtc, endUtc, cancellationToken);
+
+        var safetyResolution = await moderationMetricsReadSource.GetSafetyReportResolutionMetricsAsync(
+            donorOrganizationId, startUtc, endUtc, cancellationToken);
+
+        return new ReliabilityMetricsResponse(
+            donorOrganizationId,
+            scope,
+            startUtc,
+            endUtc,
+            cancellationAndNoShow,
+            safetyResolution);
     }
 
     private static Error? ValidateDateRange(DateTimeOffset? fromUtc, DateTimeOffset? toUtc)

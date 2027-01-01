@@ -261,6 +261,45 @@ public static class ReportingEndpoints
                 return result.IsFailure ? MapReportingError(result.Error) : Results.Ok(result.Value);
             });
 
+        reports.MapGet("/organizations/{organizationId:guid}/donor-reliability", async (
+                Guid organizationId,
+                DateTimeOffset? fromUtc,
+                DateTimeOffset? toUtc,
+                ClaimsPrincipal user,
+                IReportingService reportingService,
+                CancellationToken cancellationToken) =>
+            {
+                if (!TryGetAccountId(user, out var accountId))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var result = await reportingService.GetDonorReliabilityMetricsAsync(
+                    organizationId,
+                    accountId,
+                    fromUtc,
+                    toUtc,
+                    cancellationToken);
+
+                return result.IsFailure ? MapReportingError(result.Error) : Results.Ok(result.Value);
+            });
+
+        reports.MapGet("/admin/reliability-metrics", [Authorize(Roles = "Administrator")] async (
+                Guid? organizationId,
+                DateTimeOffset? fromUtc,
+                DateTimeOffset? toUtc,
+                IReportingService reportingService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await reportingService.GetPlatformReliabilityMetricsAsync(
+                    organizationId,
+                    fromUtc,
+                    toUtc,
+                    cancellationToken);
+
+                return result.IsFailure ? MapReportingError(result.Error) : Results.Ok(result.Value);
+            });
+
         return v1;
     }
 

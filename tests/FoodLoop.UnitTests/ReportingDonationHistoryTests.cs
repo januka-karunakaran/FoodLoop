@@ -91,6 +91,17 @@ public sealed class ReportingDonationHistoryTests
         public Task<IReadOnlyDictionary<Guid, DateTimeOffset>> GetFirstClaimTimestampsByOfferAsync(
             IReadOnlyCollection<Guid> offerIds, CancellationToken cancellationToken)
             => Task.FromResult<IReadOnlyDictionary<Guid, DateTimeOffset>>(new Dictionary<Guid, DateTimeOffset>());
+
+        public Task<CancellationAndNoShowMetricsDto> GetCancellationAndNoShowMetricsAsync(
+            Guid? donorOrganizationId, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
+            => Task.FromResult(new CancellationAndNoShowMetricsDto(0, 0, 0, 0, 0, null, null, "TotalClaimsCreatedInWindow", "TotalClaimsCreatedInWindow"));
+    }
+
+    private sealed class StubModerationMetricsReadSource : IModerationMetricsReadSource
+    {
+        public Task<SafetyReportResolutionMetricsDto> GetSafetyReportResolutionMetricsAsync(
+            Guid? targetOrganizationId, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
+            => Task.FromResult(new SafetyReportResolutionMetricsDto(0, 0, 0, null, null, "TotalIssuesReportedInWindow"));
     }
 
     [Theory]
@@ -108,6 +119,7 @@ public sealed class ReportingDonationHistoryTests
             new StubQuantityMetricsReadSource(),
             new StubOfferImpactReadSource(),
             new StubClaimImpactReadSource(),
+            new StubModerationMetricsReadSource(),
             new ImpactEstimateCalculator(Microsoft.Extensions.Options.Options.Create(new ImpactEstimateOptions())));
 
         var result = await service.GetDonorHistoryAsync(Guid.NewGuid(), Guid.NewGuid(), page, pageSize, CancellationToken.None);
@@ -127,6 +139,7 @@ public sealed class ReportingDonationHistoryTests
             new StubQuantityMetricsReadSource(),
             new StubOfferImpactReadSource(),
             new StubClaimImpactReadSource(),
+            new StubModerationMetricsReadSource(),
             new ImpactEstimateCalculator(Microsoft.Extensions.Options.Options.Create(new ImpactEstimateOptions())));
 
         var result = await service.GetDonorHistoryAsync(Guid.NewGuid(), Guid.NewGuid(), 1, 20, CancellationToken.None);
@@ -146,6 +159,7 @@ public sealed class ReportingDonationHistoryTests
             new StubQuantityMetricsReadSource(),
             new StubOfferImpactReadSource(),
             new StubClaimImpactReadSource(),
+            new StubModerationMetricsReadSource(),
             new ImpactEstimateCalculator(Microsoft.Extensions.Options.Options.Create(new ImpactEstimateOptions())));
 
         var result = await service.GetRecipientHistoryAsync(Guid.NewGuid(), Guid.NewGuid(), 1, 20, CancellationToken.None);
@@ -177,6 +191,7 @@ public sealed class ReportingDonationHistoryTests
             new StubQuantityMetricsReadSource(),
             new StubOfferImpactReadSource(),
             new StubClaimImpactReadSource(),
+            new StubModerationMetricsReadSource(),
             new ImpactEstimateCalculator(Microsoft.Extensions.Options.Options.Create(new ImpactEstimateOptions())));
 
         var donorResult = await service.GetDonorHistoryAsync(donorId, Guid.NewGuid(), 2, 10, CancellationToken.None);

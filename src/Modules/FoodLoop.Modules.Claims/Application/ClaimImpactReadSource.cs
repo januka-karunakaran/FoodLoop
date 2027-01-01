@@ -126,6 +126,38 @@ public sealed class ClaimImpactReadSource(ClaimsDbContext dbContext) : IClaimImp
         return rows.ToDictionary(r => r.OfferId, r => r.FirstClaimAt);
     }
 
+    public async Task<CancellationAndNoShowMetricsDto> GetCancellationAndNoShowMetricsAsync(
+        Guid? donorOrganizationId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        CancellationToken cancellationToken)
+    {
+        const string denominator = "TotalClaimsCreatedInWindow";
+        var statuses = await ApplyFilters(dbContext.Claims.AsNoTracking(), donorOrganizationId, null, fromUtc, toUtc)
+            .Select(c => c.Status)
+            .ToListAsync(cancellationToken);
+
+        var total = statuses.Count;
+        var byDonor = statuses.Count(s => s == ClaimStatus.CancelledByDonor);
+        var byRecipient = statuses.Count(s => s == ClaimStatus.CancelledByRecipient);
+        var rejected = statuses.Count(s => s == ClaimStatus.Rejected);
+        var expiredNoShow = statuses.Count(s => s == ClaimStatus.Expired);
+
+        decimal? cancellationRate = total == 0 ? null : decimal.Round((decimal)(byDonor + byRecipient) / total, 4);
+        decimal? noShowRate = total == 0 ? null : decimal.Round((decimal)expiredNoShow / total, 4);
+
+        return new CancellationAndNoShowMetricsDto(
+            total,
+            byDonor,
+            byRecipient,
+            rejected,
+            expiredNoShow,
+            cancellationRate,
+            noShowRate,
+            denominator,
+            denominator);
+    }
+
     private static IQueryable<Claim> ApplyFilters(
         IQueryable<Claim> query,
         Guid? donorOrganizationId,

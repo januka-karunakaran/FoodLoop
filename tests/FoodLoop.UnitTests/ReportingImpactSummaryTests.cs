@@ -88,6 +88,17 @@ public sealed class ReportingImpactSummaryTests
         public Task<IReadOnlyDictionary<Guid, DateTimeOffset>> GetFirstClaimTimestampsByOfferAsync(
             IReadOnlyCollection<Guid> offerIds, CancellationToken cancellationToken)
             => Task.FromResult<IReadOnlyDictionary<Guid, DateTimeOffset>>(new Dictionary<Guid, DateTimeOffset>());
+
+        public Task<CancellationAndNoShowMetricsDto> GetCancellationAndNoShowMetricsAsync(
+            Guid? donorOrganizationId, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
+            => Task.FromResult(new CancellationAndNoShowMetricsDto(0, 0, 0, 0, 0, null, null, "TotalClaimsCreatedInWindow", "TotalClaimsCreatedInWindow"));
+    }
+
+    private sealed class StubModerationMetricsReadSource : IModerationMetricsReadSource
+    {
+        public Task<SafetyReportResolutionMetricsDto> GetSafetyReportResolutionMetricsAsync(
+            Guid? targetOrganizationId, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
+            => Task.FromResult(new SafetyReportResolutionMetricsDto(0, 0, 0, null, null, "TotalIssuesReportedInWindow"));
     }
 
     [Fact]
@@ -104,6 +115,7 @@ public sealed class ReportingImpactSummaryTests
             qtySource,
             offerSource,
             claimSource,
+            new StubModerationMetricsReadSource(),
             new ImpactEstimateCalculator(Microsoft.Extensions.Options.Options.Create(new ImpactEstimateOptions())));
 
         var offsetPlus530 = new DateTimeOffset(2026, 12, 27, 5, 30, 0, TimeSpan.FromMinutes(330)); // 00:00:00Z
@@ -131,6 +143,7 @@ public sealed class ReportingImpactSummaryTests
             new CapturingQuantityReadSource(),
             new CapturingOfferImpactReadSource(),
             new CapturingClaimImpactReadSource(),
+            new StubModerationMetricsReadSource(),
             new ImpactEstimateCalculator(Microsoft.Extensions.Options.Options.Create(new ImpactEstimateOptions())));
 
         var forbiddenResult = await service.GetRecipientImpactSummaryAsync(Guid.NewGuid(), Guid.NewGuid(), null, null, CancellationToken.None);
@@ -144,6 +157,7 @@ public sealed class ReportingImpactSummaryTests
             new CapturingQuantityReadSource(),
             new CapturingOfferImpactReadSource(),
             new CapturingClaimImpactReadSource(),
+            new StubModerationMetricsReadSource(),
             new ImpactEstimateCalculator(Microsoft.Extensions.Options.Options.Create(new ImpactEstimateOptions())));
 
         var okResult = await allowedService.GetRecipientImpactSummaryAsync(Guid.NewGuid(), Guid.NewGuid(), null, null, CancellationToken.None);
